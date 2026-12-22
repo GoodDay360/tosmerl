@@ -1,6 +1,6 @@
 # TosMerl
 
-**TosMerl** (Khmer: **តោះមើល**) is a self-hosted movie, TV and anime web app. It uses Simkl for
+**TosMerl** is a self-hosted movie, TV and anime web app. It uses Simkl for
 catalog metadata, links out to licensed/direct embed providers for playback, and keeps each user's
 favorites, categories and watch progress in PostgreSQL. TosMerl stores no video files and does not
 proxy or rehost posters.

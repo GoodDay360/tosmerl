@@ -531,33 +531,11 @@ async fn change_password(
     ))
 }
 
-/// Public poster list used for the login page backdrop collage.
-async fn login_backdrop(State(state): State<AppState>) -> ApiResult<Response> {
-    let rows: Vec<(String, String)> = sqlx::query_as(
-        r#"
-        SELECT COALESCE(title, ''), poster_url
-        FROM titles
-        WHERE poster_url IS NOT NULL AND poster_url <> ''
-        ORDER BY md5(id::text)
-        LIMIT 40
-        "#,
-    )
-    .fetch_all(&state.pool)
-    .await
-    .map_err(ApiError::internal)?;
-    let items: Vec<serde_json::Value> = rows
-        .into_iter()
-        .map(|(title, poster_url)| json!({"title": title, "poster_url": poster_url}))
-        .collect();
-    Ok(json_response(json!({"items": items})))
-}
-
 pub fn router(state: &AppState) -> Router<AppState> {
     let public = Router::new()
         .route("/auth/csrf", get(csrf))
         .route("/auth/login", post(login))
-        .route("/auth/session", get(session_status))
-        .route("/auth/backdrop", get(login_backdrop));
+        .route("/auth/session", get(session_status));
 
     let session_routes = Router::new()
         .route("/auth/logout", post(logout))
