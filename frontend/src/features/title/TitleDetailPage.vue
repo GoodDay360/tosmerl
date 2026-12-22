@@ -256,11 +256,10 @@ function selectSeason(season: number): void {
   void loadProviderResolve()
 }
 
-function selectEpisode(episode: Episode): void {
+function watchEpisode(episode: Episode): void {
   selectedSeason.value = episode.season
   selectedEpisode.value = episode.episode
-  void loadEpisodeProgress()
-  void loadProviderResolve()
+  goWatch(false)
 }
 
 function goWatch(restart = false): void {
@@ -514,7 +513,7 @@ onMounted(() => void load())
               }"
               elevation="0"
               v-ripple
-              @click="selectEpisode(episode)"
+              @click="watchEpisode(episode)"
             >
               <div class="d-flex align-center ga-3">
                 <div
@@ -549,7 +548,7 @@ onMounted(() => void load())
                   size="small"
                   :icon="mdiPlay"
                   :aria-label="t('title.watchNow')"
-                  @click.stop="goWatch(false)"
+                  @click.stop="watchEpisode(episode)"
                 />
               </div>
             </v-card>
