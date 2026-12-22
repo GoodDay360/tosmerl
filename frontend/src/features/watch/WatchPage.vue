@@ -626,7 +626,7 @@ void auth
 .fx-episode-aside {
   width: 100%;
 }
-@media (min-width: 1280px) {
+@media (min-width: 1145px) {
   .fx-episode-aside {
     width: 320px;
   }
