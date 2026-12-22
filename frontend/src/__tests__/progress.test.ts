@@ -62,21 +62,25 @@ describe('ProgressTracker', () => {
     tracker.destroy()
   })
 
-  it('flushes immediately on pause, seeked and ended', async () => {
+  it('does not save on pause, seeked or ended between 10-second ticks', async () => {
     const { tracker, save } = makeTracker()
     tracker.handleEvent({ event: 'play', position: 0, duration: 100 })
     tracker.handleEvent({ event: 'time', position: 30, duration: 100 })
     tracker.handleEvent({ event: 'pause', position: 30, duration: 100 })
-    await vi.runAllTicks()
-    expect(save).toHaveBeenCalledTimes(1)
+    tracker.handleEvent({ event: 'seeked', position: 70, duration: 100 })
+    tracker.handleEvent({ event: 'pause', position: 70, duration: 100 })
     tracker.handleEvent({ event: 'seeked', position: 70, duration: 100 })
     await vi.runAllTicks()
-    expect(save).toHaveBeenCalledTimes(2)
-    expect(save.mock.calls[1][0].position_seconds).toBe(70)
+    expect(save).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(save.mock.calls[0][0].position_seconds).toBe(70)
     tracker.handleEvent({ event: 'ended', position: 100, duration: 100 })
     await vi.runAllTicks()
-    expect(save).toHaveBeenCalledTimes(3)
-    expect(save.mock.calls[2][0]).toMatchObject({ position_seconds: 100, watched: true })
+    expect(save).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(save).toHaveBeenCalledTimes(2)
+    expect(save.mock.calls[1][0]).toMatchObject({ position_seconds: 100, watched: true })
     tracker.destroy()
   })
 
@@ -105,17 +109,17 @@ describe('ProgressTracker', () => {
     archive.tracker.destroy()
   })
 
-  it('flushes on pagehide/destroy with keepalive and stops timers', async () => {
+  it('stops timers on destroy without an extra immediate save', async () => {
     const { tracker, save } = makeTracker()
     tracker.handleEvent({ event: 'play', position: 0, duration: 100 })
     tracker.handleEvent({ event: 'time', position: 15, duration: 100 })
-    await tracker.flushNow(true)
+    await vi.advanceTimersByTimeAsync(10_000)
     expect(save).toHaveBeenCalledTimes(1)
-    expect(save.mock.calls[0][1].keepalive).toBe(true)
+    tracker.handleEvent({ event: 'time', position: 25, duration: 100 })
     tracker.destroy()
     await vi.runAllTicks()
     await vi.advanceTimersByTimeAsync(30_000)
-    expect(save.mock.calls.length).toBeLessThanOrEqual(2)
+    expect(save).toHaveBeenCalledTimes(1)
   })
 
   it('queues the latest snapshot when an immediate flush arrives during an in-flight save', async () => {
@@ -137,8 +141,10 @@ describe('ProgressTracker', () => {
     })
     tracker.handleEvent({ event: 'play', position: 0, duration: 100 })
     tracker.handleEvent({ event: 'time', position: 10, duration: 100 })
-    void tracker.flushNow(true)
-    tracker.handleEvent({ event: 'pause', position: 42, duration: 100 })
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(save).toHaveBeenCalledTimes(1)
+    tracker.handleEvent({ event: 'seeked', position: 42, duration: 100 })
+    await vi.advanceTimersByTimeAsync(10_000)
     expect(save).toHaveBeenCalledTimes(1)
     const finish = resolvers.shift()
     finish?.()
@@ -148,7 +154,7 @@ describe('ProgressTracker', () => {
     tracker.destroy()
   })
 
-  it('flushes the latest position when destroyed while a save is in flight', async () => {
+  it('does not force an extra save when destroyed while a save is in flight', async () => {
     const resolvers: Array<() => void> = []
     const save = vi.fn((_payload: ProgressPayload, _opts: { keepalive: boolean }) => {
       if (!resolvers.length) {
@@ -167,20 +173,17 @@ describe('ProgressTracker', () => {
     })
     tracker.handleEvent({ event: 'play', position: 0, duration: 100 })
     tracker.handleEvent({ event: 'time', position: 15, duration: 100 })
-    void tracker.flushNow(false)
+    await vi.advanceTimersByTimeAsync(10_000)
     expect(save).toHaveBeenCalledTimes(1)
     tracker.handleEvent({ event: 'time', position: 42, duration: 100 })
     tracker.destroy()
     expect(save).toHaveBeenCalledTimes(1)
     resolvers.shift()?.()
     await vi.runAllTicks()
-    expect(save).toHaveBeenCalledTimes(2)
-    expect(save.mock.calls[1][0].position_seconds).toBe(42)
-    expect(save.mock.calls[1][1].keepalive).toBe(true)
-    expect(tracker.buildPayload()).not.toBeNull()
+    expect(save).toHaveBeenCalledTimes(1)
   })
 
-  it('flushes progress and resumes latest position on provider failure before 90%', async () => {
+  it('saves the latest position on the 10-second tick and can resume before 90%', async () => {
     const save = vi.fn(async (_payload: ProgressPayload, _opts: { keepalive: boolean }) => ({ applied: true }))
     const tracker = new ProgressTracker({
       key: { titleRef: 'simkl:11121', type: 'tv', season: 1, episode: 1 },
@@ -191,11 +194,12 @@ describe('ProgressTracker', () => {
     })
     tracker.handleEvent({ event: 'play', position: 0, duration: 100 })
     tracker.handleEvent({ event: 'time', position: 35, duration: 100 })
+    await vi.advanceTimersByTimeAsync(10_000)
     tracker.destroy()
     await vi.runAllTicks()
     expect(save).toHaveBeenCalledTimes(1)
     expect(save.mock.calls[0][0]).toMatchObject({ position_seconds: 35, provider_id: 'framextv' })
-    expect(save.mock.calls[0][1]).toEqual({ keepalive: true })
+    expect(save.mock.calls[0][1]).toEqual({ keepalive: false })
     const initial: ProgressView = {
       id: 'p',
       title_ref: 'simkl:11121',

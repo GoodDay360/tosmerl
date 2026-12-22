@@ -108,26 +108,9 @@ export class ProgressTracker {
     if (!Number.isFinite(event.position) || !Number.isFinite(event.duration) || event.duration <= 0) return
     const position = sanitizePosition(event.position, event.duration)
     this.latest = { position, duration: event.duration, ended: event.event === 'ended' }
-
-    switch (event.event) {
-      case 'play':
-        this.startTimer()
-        break
-      case 'time':
-        if (!this.timer) this.startTimer()
-        break
-      case 'pause':
-        this.stopTimer()
-        void this.flush(false, true)
-        break
-      case 'seeked':
-        void this.flush(false, true)
-        break
-      case 'ended':
-        this.stopTimer()
-        void this.flush(false, true)
-        break
-    }
+    // Only the 10-second interval saves progress; pause/seek/ended just update
+    // the latest snapshot so rapid events cannot spam the server.
+    this.startTimer()
   }
 
   startTimer(): void {
@@ -144,15 +127,10 @@ export class ProgressTracker {
     }
   }
 
-  flushNow(keepalive = false): Promise<void> {
-    return this.flush(keepalive, true)
-  }
-
   destroy(): void {
     if (this.destroyed) return
     this.stopTimer()
     this.destroyed = true
-    void this.flush(true, true)
   }
 
   buildPayload(): ProgressPayload | null {

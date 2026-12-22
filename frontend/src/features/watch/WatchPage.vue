@@ -365,21 +365,10 @@ function goBackToTitle(): void {
   void router.push({ name: 'title', params: { type: type.value, simklId: simklId.value } })
 }
 
-function onVisibility(): void {
-  if (document.visibilityState === 'hidden') void tracker?.flushNow(true)
-}
-function onPageHide(): void {
-  void tracker?.flushNow(true)
-}
-
 onMounted(() => {
   void load()
-  document.addEventListener('visibilitychange', onVisibility)
-  window.addEventListener('pagehide', onPageHide)
 })
 onBeforeUnmount(() => {
-  document.removeEventListener('visibilitychange', onVisibility)
-  window.removeEventListener('pagehide', onPageHide)
   destroyTracker()
 })
 void auth
