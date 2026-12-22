@@ -1,105 +1,110 @@
-name: Backend build
+name: Build backend
 
 on:
   push:
     branches: [build]
   pull_request:
     branches: [build]
-  workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: backend-build-${{ github.ref }}
-  cancel-in-progress: true
-
 env:
-  CARGO_TERM_COLOR: always
-  SQLX_OFFLINE: "true"
+  RELEASE_TAG: v0.1.0
 
 jobs:
-  build:
-    name: Build backend binaries
+  build-backend:
+    name: ${{ matrix.artifact }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    permissions:
-      contents: write
-
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            artifact: tosmerl-server-linux-amd64
+            use_cross: false
+          - target: armv7-unknown-linux-gnueabihf
+            artifact: tosmerl-server-linux-armv7
+            use_cross: true
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Install Rust stable
+      - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: x86_64-unknown-linux-gnu, armv7-unknown-linux-gnueabihf
+          targets: ${{ matrix.target }}
 
-      - name: Cache Rust build artifacts
+      - name: Cache cargo
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: backend -> target
+          workspaces: backend
+          key: ${{ matrix.target }}
 
-      - name: Build linux-amd64
-        working-directory: backend
+      - name: Install amd64 build dependencies
+        if: ${{ !matrix.use_cross }}
         run: |
-          set -euo pipefail
-          cargo build --release --locked --target x86_64-unknown-linux-gnu
-          mkdir -p ../dist
-          install -m 0755 target/x86_64-unknown-linux-gnu/release/tosmerl-server ../dist/tosmerl-server-linux-amd64
-          ../dist/tosmerl-server-linux-amd64 --version
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake nasm pkg-config libssl-dev
 
-      - name: Install cross for ARMv7 builds
-        run: cargo install cross --locked
+      - name: Install cross for armv7
+        if: ${{ matrix.use_cross }}
+        uses: taiki-e/install-action@cross
 
-      - name: Build linux-armv7
+      - name: Build amd64
+        if: ${{ !matrix.use_cross }}
         working-directory: backend
-        run: |
-          set -euo pipefail
-          cross build --release --locked --target armv7-unknown-linux-gnueabihf
-          mkdir -p ../dist
-          install -m 0755 target/armv7-unknown-linux-gnueabihf/release/tosmerl-server ../dist/tosmerl-server-linux-armv7
-          file ../dist/tosmerl-server-linux-armv7
-          file ../dist/tosmerl-server-linux-amd64
+        env:
+          SQLX_OFFLINE: "true"
+        run: cargo build --release --locked --target ${{ matrix.target }}
 
-      - name: Upload build artifacts
+      - name: Build armv7
+        if: ${{ matrix.use_cross }}
+        working-directory: backend
+        env:
+          SQLX_OFFLINE: "true"
+        run: cross build --release --locked --target ${{ matrix.target }}
+
+      - name: Name binary
+        working-directory: backend
+        run: cp "target/${{ matrix.target }}/release/tosmerl-server" "${{ matrix.artifact }}"
+
+      - name: Upload ${{ matrix.artifact }}
         uses: actions/upload-artifact@v4
         with:
-          name: tosmerl-server-linux
-          path: |
-            dist/tosmerl-server-linux-amd64
-            dist/tosmerl-server-linux-armv7
+          name: ${{ matrix.artifact }}
+          path: backend/${{ matrix.artifact }}
           if-no-files-found: error
 
-      - name: Read package version
-        id: version
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="$(sed -n 's/^version = "\(.*\)"/\1/p' backend/Cargo.toml | head -n 1)"
-          if [ -z "$version" ]; then
-            echo "Could not read version from backend/Cargo.toml" >&2
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+  release:
+    name: Draft release v0.1.0
+    needs: build-backend
+    if: github.event_name == 'push' && github.ref == 'refs/heads/build'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: tosmerl-server-*
+          merge-multiple: true
 
-      - name: Create or update draft release
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/build'
+      - name: List artifacts
+        run: ls -lh dist
+
+      - name: Create draft release and upload binaries
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ steps.version.outputs.version }}
-        shell: bash
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          set -euo pipefail
-          tag="v${VERSION}"
-          if ! gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq '.[].tag_name' | grep -Fxq "$tag"; then
-            gh release create "$tag" \
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" \
+              --repo "$GH_REPO" \
               --draft \
-              --target "$GITHUB_SHA" \
-              --title "TosMerl ${tag}" \
-              --generate-notes
+              --title "$RELEASE_TAG" \
+              --target "${{ github.sha }}" \
+              --notes "Draft release $RELEASE_TAG"
           fi
-          gh release upload "$tag" \
-            dist/tosmerl-server-linux-amd64 \
-            dist/tosmerl-server-linux-armv7 \
-            --clobber
+          gh release upload "$RELEASE_TAG" dist/* --repo "$GH_REPO" --clobber

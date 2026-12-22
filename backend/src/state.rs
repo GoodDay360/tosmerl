@@ -1,4 +1,5 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use chrono::{DateTime, Utc};
 use sqlx::PgPool;
@@ -15,6 +16,7 @@ pub struct AppState {
     pub login_limiter: Option<Arc<LoginRateLimiter>>,
     pub dummy_password_hash: Arc<String>,
     pub simkl: Option<Arc<SimklService>>,
+    pub login_backdrop_cache: Arc<Mutex<Option<(Instant, Vec<(String, String)>)>>>,
 }
 
 impl AppState {
@@ -44,6 +46,7 @@ impl AppState {
             login_limiter,
             dummy_password_hash,
             simkl,
+            login_backdrop_cache: Arc::new(Mutex::new(None)),
         })
     }
 }

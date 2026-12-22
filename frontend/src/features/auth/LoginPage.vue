@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { mdiEye, mdiEyeOff, mdiLock, mdiLogin } from '@mdi/js'
 import { useTypedI18n } from '@/i18n'
@@ -7,6 +7,7 @@ import { sanitizeRedirect } from '@/router'
 import { useAuthStore } from '@/stores/auth'
 import { usePreferencesStore } from '@/stores/preferences'
 import { translateError } from '@/lib/errors'
+import { api } from '@/lib/http'
 import AppLogo from '@/components/layout/AppLogo.vue'
 import LanguageMenu from '@/components/layout/LanguageMenu.vue'
 import ThemeMenu from '@/components/layout/ThemeMenu.vue'
@@ -23,27 +24,34 @@ const showPassword = ref(false)
 const loading = ref(false)
 const error = ref('')
 
-const backdropModules = import.meta.glob('../../assets/login-backdrop/*.webp', {
-  eager: true,
-  query: '?url',
-  import: 'default',
-}) as Record<string, string>
-const backdropPosters = Object.keys(backdropModules)
-  .sort()
-  .map((key) => backdropModules[key])
-const posterRows = (() => {
-  if (!backdropPosters.length) return []
+interface BackdropPoster {
+  title: string
+  poster_url: string
+}
+const backdropPosters = ref<BackdropPoster[]>([])
+const posterRows = computed(() => {
+  const items = backdropPosters.value
+  if (!items.length) return []
   const perRow = 12
-  const rows: string[][] = []
+  const rows: BackdropPoster[][] = []
   for (let row = 0; row < 7; row++) {
-    const tiles: string[] = []
+    const tiles: BackdropPoster[] = []
     for (let col = 0; col < perRow; col++) {
-      tiles.push(backdropPosters[(row * perRow + col) % backdropPosters.length])
+      tiles.push(items[(row * perRow + col) % items.length])
     }
     rows.push(tiles)
   }
   return rows
-})()
+})
+
+onMounted(async () => {
+  try {
+    const response = await api.get<{ items: BackdropPoster[] }>('/auth/backdrop')
+    backdropPosters.value = response.items ?? []
+  } catch {
+    /* decorative background only */
+  }
+})
 
 const canSubmit = computed(() => username.value.trim().length > 0 && password.value.length > 0 && !loading.value)
 
@@ -81,7 +89,7 @@ async function submit(): Promise<void> {
       <div class="fx-login-collage-grid">
         <div v-for="(row, rowIndex) in posterRows" :key="rowIndex" class="fx-login-collage-row">
           <div v-for="(poster, index) in row" :key="`${rowIndex}-${index}`" class="fx-login-poster">
-            <img :src="poster" alt="" loading="lazy" decoding="async" draggable="false" />
+            <img :src="poster.poster_url" alt="" loading="lazy" decoding="async" draggable="false" />
           </div>
         </div>
       </div>

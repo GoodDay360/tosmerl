@@ -1,6 +1,6 @@
 use axum::{
     extract::{rejection::JsonRejection, Extension, Query, State},
-    http::{HeaderMap, StatusCode},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
     middleware::from_fn_with_state,
     response::{IntoResponse, Response},
     routing::{get, post, put},
@@ -531,11 +531,56 @@ async fn change_password(
     ))
 }
 
+const LOGIN_BACKDROP_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(600);
+const LOGIN_BACKDROP_CACHE_CONTROL: &str = "public, max-age=600";
+
+fn login_backdrop_response(items: Vec<(String, String)>) -> Response {
+    let body: Vec<serde_json::Value> = items
+        .into_iter()
+        .map(|(title, poster_url)| json!({"title": title, "poster_url": poster_url}))
+        .collect();
+    let mut response = json_response(json!({"items": body}));
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static(LOGIN_BACKDROP_CACHE_CONTROL),
+    );
+    response
+}
+
+/// Public poster list used for the login page backdrop collage.
+/// Cached in memory and via HTTP Cache-Control so reloads do not rebuild it.
+async fn login_backdrop(State(state): State<AppState>) -> ApiResult<Response> {
+    if let Ok(guard) = state.login_backdrop_cache.lock() {
+        if let Some((fetched_at, items)) = guard.as_ref() {
+            if fetched_at.elapsed() < LOGIN_BACKDROP_CACHE_TTL {
+                return Ok(login_backdrop_response(items.clone()));
+            }
+        }
+    }
+    let items: Vec<(String, String)> = sqlx::query_as(
+        r#"
+        SELECT COALESCE(title, ''), poster_url
+        FROM titles
+        WHERE poster_url IS NOT NULL AND poster_url <> ''
+        ORDER BY md5(id::text)
+        LIMIT 40
+        "#,
+    )
+    .fetch_all(&state.pool)
+    .await
+    .map_err(ApiError::internal)?;
+    if let Ok(mut guard) = state.login_backdrop_cache.lock() {
+        *guard = Some((std::time::Instant::now(), items.clone()));
+    }
+    Ok(login_backdrop_response(items))
+}
+
 pub fn router(state: &AppState) -> Router<AppState> {
     let public = Router::new()
         .route("/auth/csrf", get(csrf))
         .route("/auth/login", post(login))
-        .route("/auth/session", get(session_status));
+        .route("/auth/session", get(session_status))
+        .route("/auth/backdrop", get(login_backdrop));
 
     let session_routes = Router::new()
         .route("/auth/logout", post(logout))
