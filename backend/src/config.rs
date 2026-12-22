@@ -179,6 +179,37 @@ pub struct SimklConfig {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CookieSameSite {
+    Lax,
+    Strict,
+    None,
+}
+
+impl CookieSameSite {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Lax => "Lax",
+            Self::Strict => "Strict",
+            Self::None => "None",
+        }
+    }
+}
+
+fn parse_cookie_same_site() -> Result<CookieSameSite, ConfigError> {
+    let value = optional_trimmed("COOKIE_SAME_SITE")?
+        .unwrap_or_else(|| "lax".to_string())
+        .to_ascii_lowercase();
+    match value.as_str() {
+        "lax" => Ok(CookieSameSite::Lax),
+        "strict" => Ok(CookieSameSite::Strict),
+        "none" => Ok(CookieSameSite::None),
+        _ => Err(ConfigError::new(
+            "COOKIE_SAME_SITE must be lax, strict, or none",
+        )),
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LoginLimits {
     pub max_failed_attempts: u32,
     pub window_seconds: u64,
@@ -204,6 +235,7 @@ pub struct Config {
     pub trusted_proxies: Vec<IpNet>,
     pub login_limits: Option<LoginLimits>,
     pub cookie_secure: bool,
+    pub cookie_same_site: CookieSameSite,
     pub hsts: bool,
 }
 
@@ -659,6 +691,7 @@ pub fn load_config(mode: ServerMode) -> Result<Config, ConfigError> {
             trusted_proxies,
             login_limits: None,
             cookie_secure: app_env.is_production(),
+            cookie_same_site: CookieSameSite::Lax,
             hsts: false,
         }),
         ServerMode::Full => {
@@ -673,6 +706,12 @@ pub fn load_config(mode: ServerMode) -> Result<Config, ConfigError> {
                 window_seconds: optional_u64("LOGIN_WINDOW_SECONDS", 900, 60, 86_400)?,
             });
             let cookie_secure = app_env.is_production() || frontend_url.starts_with("https://");
+            let cookie_same_site = parse_cookie_same_site()?;
+            if cookie_same_site == CookieSameSite::None && !cookie_secure {
+                return Err(ConfigError::new(
+                    "COOKIE_SAME_SITE=none requires an HTTPS FRONTEND_URL",
+                ));
+            }
             let hsts = app_env.is_production() && frontend_url.starts_with("https://");
             Ok(Config {
                 app_env,
@@ -693,6 +732,7 @@ pub fn load_config(mode: ServerMode) -> Result<Config, ConfigError> {
                 trusted_proxies,
                 login_limits,
                 cookie_secure,
+                cookie_same_site,
                 hsts,
             })
         }

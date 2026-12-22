@@ -93,6 +93,7 @@ fn test_config(db_config: DbConfig) -> Config {
             window_seconds: 900,
         }),
         cookie_secure: false,
+        cookie_same_site: config::CookieSameSite::Lax,
         hsts: false,
     }
 }

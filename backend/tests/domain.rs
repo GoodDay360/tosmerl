@@ -196,6 +196,7 @@ fn app_config(db_config: DbConfig, base_url: &str) -> Config {
             window_seconds: 900,
         }),
         cookie_secure: false,
+        cookie_same_site: config::CookieSameSite::Lax,
         hsts: false,
     }
 }

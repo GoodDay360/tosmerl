@@ -71,9 +71,9 @@ pub fn single_header<'a>(headers: &'a HeaderMap, name: &'static str) -> Option<&
     first.to_str().ok()
 }
 
-pub fn session_cookie(token: &str, secure: bool) -> String {
+pub fn session_cookie(token: &str, secure: bool, same_site: &str) -> String {
     let mut value = format!(
-        "{SESSION_COOKIE}={token}; Path=/; Max-Age={SESSION_MAX_AGE_SECONDS}; HttpOnly; SameSite=Lax"
+        "{SESSION_COOKIE}={token}; Path=/; Max-Age={SESSION_MAX_AGE_SECONDS}; HttpOnly; SameSite={same_site}"
     );
     if secure {
         value.push_str("; Secure");
@@ -81,9 +81,9 @@ pub fn session_cookie(token: &str, secure: bool) -> String {
     value
 }
 
-pub fn preauth_cookie(token: &str, secure: bool) -> String {
+pub fn preauth_cookie(token: &str, secure: bool, same_site: &str) -> String {
     let mut value = format!(
-        "{PREAUTH_COOKIE}={token}; Path=/api/auth; Max-Age={PREAUTH_MAX_AGE_SECONDS}; HttpOnly; SameSite=Lax"
+        "{PREAUTH_COOKIE}={token}; Path=/api/auth; Max-Age={PREAUTH_MAX_AGE_SECONDS}; HttpOnly; SameSite={same_site}"
     );
     if secure {
         value.push_str("; Secure");
@@ -91,9 +91,9 @@ pub fn preauth_cookie(token: &str, secure: bool) -> String {
     value
 }
 
-pub fn clear_session_cookie(secure: bool) -> String {
+pub fn clear_session_cookie(secure: bool, same_site: &str) -> String {
     let mut value = format!(
-        "{SESSION_COOKIE}=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax"
+        "{SESSION_COOKIE}=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite={same_site}"
     );
     if secure {
         value.push_str("; Secure");
@@ -101,9 +101,9 @@ pub fn clear_session_cookie(secure: bool) -> String {
     value
 }
 
-pub fn clear_preauth_cookie(secure: bool) -> String {
+pub fn clear_preauth_cookie(secure: bool, same_site: &str) -> String {
     let mut value = format!(
-        "{PREAUTH_COOKIE}=; Path=/api/auth; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax"
+        "{PREAUTH_COOKIE}=; Path=/api/auth; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite={same_site}"
     );
     if secure {
         value.push_str("; Secure");
@@ -117,12 +117,16 @@ pub fn append_set_cookie(headers: &mut HeaderMap, value: String) {
     }
 }
 
-pub fn clear_cookie_header(headers: &mut HeaderMap, secure: bool) {
-    append_set_cookie(headers, clear_session_cookie(secure));
+pub fn clear_cookie_header(headers: &mut HeaderMap, secure: bool, same_site: &str) {
+    append_set_cookie(headers, clear_session_cookie(secure, same_site));
 }
 
 pub fn secure_cookie_for(config: &Config) -> bool {
     config.cookie_secure
+}
+
+pub fn cookie_same_site_for(config: &Config) -> &'static str {
+    config.cookie_same_site.as_str()
 }
 
 pub async fn authenticate_session(

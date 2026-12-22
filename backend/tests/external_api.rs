@@ -111,6 +111,7 @@ fn test_config(db_config: DbConfig, mode: ServerMode) -> Config {
             None
         },
         cookie_secure: false,
+        cookie_same_site: config::CookieSameSite::Lax,
         hsts: false,
     }
 }

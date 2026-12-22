@@ -17,7 +17,7 @@ use crate::{
         middleware::{require_ready_session, require_session, verify_csrf, AuthContext},
         session::{
             append_set_cookie, authenticate_preauth, authenticate_session, clear_preauth_cookie,
-            clear_session_cookie, create_preauth, create_session_conn, delete_session_conn,
+            clear_session_cookie, cookie_same_site_for, create_preauth, create_session_conn, delete_session_conn,
             delete_sessions_for_user_conn, parse_cookie, preauth_cookie, secure_cookie_for,
             session_cookie, PREAUTH_COOKIE, SESSION_COOKIE,
         },
@@ -173,7 +173,11 @@ async fn csrf(
     let (raw_token, preauth) = create_preauth(&state.pool)
         .await
         .map_err(ApiError::internal)?;
-    let cookie = preauth_cookie(&raw_token, secure_cookie_for(&state.config));
+    let cookie = preauth_cookie(
+        &raw_token,
+        secure_cookie_for(&state.config),
+        cookie_same_site_for(&state.config),
+    );
     let mut response = json_response(json!({
         "csrf_token": preauth.csrf_token,
         "expires_at": format_timestamp(preauth.expires_at)
@@ -281,9 +285,10 @@ async fn login(
     tx.commit().await.map_err(ApiError::internal)?;
 
     let secure = secure_cookie_for(&state.config);
+    let same_site = cookie_same_site_for(&state.config);
     let cookies = [
-        clear_preauth_cookie(secure),
-        session_cookie(&raw_session_token, secure),
+        clear_preauth_cookie(secure, same_site),
+        session_cookie(&raw_session_token, secure, same_site),
     ];
     Ok(json_with_cookies(
         StatusCode::OK,
@@ -327,7 +332,11 @@ async fn logout(
 
     let mut response = StatusCode::NO_CONTENT.into_response();
     let secure = secure_cookie_for(&state.config);
-    append_set_cookie(response.headers_mut(), clear_session_cookie(secure));
+    let same_site = cookie_same_site_for(&state.config);
+    append_set_cookie(
+        response.headers_mut(),
+        clear_session_cookie(secure, same_site),
+    );
     Ok(response)
 }
 
@@ -523,7 +532,11 @@ async fn change_password(
     .map_err(ApiError::internal)?;
     tx.commit().await.map_err(ApiError::internal)?;
 
-    let cookie = session_cookie(&raw_session_token, secure_cookie_for(&state.config));
+    let cookie = session_cookie(
+        &raw_session_token,
+        secure_cookie_for(&state.config),
+        cookie_same_site_for(&state.config),
+    );
     Ok(json_with_cookies(
         StatusCode::OK,
         json!({"csrf_token": new_session.csrf_token}),
@@ -557,7 +570,7 @@ async fn login_backdrop(State(state): State<AppState>) -> ApiResult<Response> {
             }
         }
     }
-    let items: Vec<(String, String)> = sqlx::query_as(
+    let mut items: Vec<(String, String)> = sqlx::query_as(
         r#"
         SELECT COALESCE(title, ''), poster_url
         FROM titles
@@ -569,6 +582,31 @@ async fn login_backdrop(State(state): State<AppState>) -> ApiResult<Response> {
     .fetch_all(&state.pool)
     .await
     .map_err(ApiError::internal)?;
+    if items.len() < 24 {
+        if let Some(simkl) = state.simkl.as_ref() {
+            for media in ["movie", "tv", "anime"] {
+                if items.len() >= 40 {
+                    break;
+                }
+                if let Ok(response) = simkl.trending(media, Some("week")).await {
+                    for card in response.items {
+                        if items.len() >= 40 {
+                            break;
+                        }
+                        if let Some(url) = card
+                            .poster_url
+                            .map(|value| value.trim().to_string())
+                            .filter(|value| !value.is_empty())
+                        {
+                            if !items.iter().any(|(_, existing)| existing == &url) {
+                                items.push((card.title, url));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     if let Ok(mut guard) = state.login_backdrop_cache.lock() {
         *guard = Some((std::time::Instant::now(), items.clone()));
     }
