@@ -18,6 +18,18 @@
     transition: none !important;
     animation-delay: 0ms !important;
   }
+  /* Keep Vuetify's click-origin ripple animation while other motion is reduced. */
+  .v-ripple__animation--enter {
+    transition: none !important;
+  }
+  .v-ripple__animation--in {
+    transition:
+      transform 0.25s cubic-bezier(0, 0, 0.2, 1),
+      opacity 0.1s cubic-bezier(0, 0, 0.2, 1) !important;
+  }
+  .v-ripple__animation--out {
+    transition: opacity 0.3s cubic-bezier(0, 0, 0.2, 1) !important;
+  }
   .fx-poster-card:hover,
   .fx-poster-card:focus-within {
     transform: none;
