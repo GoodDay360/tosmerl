@@ -142,6 +142,22 @@ function seasonLabel(season: number): string {
   return season === 0 ? t('title.specials') : t('title.season', { season })
 }
 
+const seasonOptions = computed(() =>
+  seasons.value.map((season) => {
+    const count = season.episode_count ?? episodes.value.filter((ep) => ep.season === season.season).length
+    return {
+      value: season.season,
+      title: seasonLabel(season.season),
+      subtitle: count > 0 ? t('title.episodeCount', { count: formatNumber(count, prefs.locale) }) : undefined,
+    }
+  }),
+)
+
+function onSeasonSelect(value: number | null): void {
+  if (typeof value !== 'number' || value === selectedSeason.value) return
+  selectSeason(value)
+}
+
 let resolveSeq = 0
 async function loadProviderResolve(): Promise<void> {
   if (!detail.value) return
@@ -480,24 +496,20 @@ onMounted(() => void load())
         <section ref="episodesSection" data-aos="animate__fadeInUp" data-aos-delay="50">
           <div class="d-flex flex-wrap align-center justify-space-between ga-3 mb-4">
             <h2 class="text-h6 text-sm-h5">{{ t('title.episodes') }}</h2>
-            <v-btn-toggle
-              v-model="selectedSeason"
-              mandatory
+            <v-autocomplete
+              :model-value="selectedSeason"
+              :items="seasonOptions"
+              item-title="title"
+              item-value="value"
+              :label="t('title.seasonFilter')"
+              :menu-props="{ maxHeight: 320 }"
               density="compact"
-              rounded="pill"
-              color="primary"
               variant="outlined"
-            >
-              <v-btn
-                v-for="season in seasons"
-                :key="season.season"
-                :value="season.season"
-                size="small"
-                @click="selectSeason(season.season)"
-              >
-                {{ seasonLabel(season.season) }}
-              </v-btn>
-            </v-btn-toggle>
+              hide-details
+              auto-select-first
+              class="fx-season-select"
+              @update:model-value="onSeasonSelect"
+            />
           </div>
           <v-alert v-if="episodesStale" type="info" variant="tonal" density="compact" class="mb-3">{{
             t('common.staleData')
@@ -715,6 +727,10 @@ html[lang='km'] .fx-detail-overview {
     border-color 0.2s ease,
     background-color 0.2s ease;
 }
+.fx-season-select {
+  width: 240px;
+  max-width: 100%;
+}
 .fx-episode-selected {
   border-color: rgba(var(--v-theme-primary), 0.7);
   background: rgba(var(--v-theme-primary), 0.08);
@@ -752,6 +768,9 @@ html[lang='km'] .fx-detail-overview {
   }
   .fx-episode-thumb {
     width: 112px;
+  }
+  .fx-season-select {
+    width: 100%;
   }
 }
 </style>

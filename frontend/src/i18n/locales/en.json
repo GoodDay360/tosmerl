@@ -222,7 +222,8 @@
     "cast": "Cast",
     "director": "Director",
     "quality": "Quality",
-    "specials": "Specials"
+    "specials": "Specials",
+    "seasonFilter": "Season"
   },
   "watch": {
     "nowPlaying": "Now playing",

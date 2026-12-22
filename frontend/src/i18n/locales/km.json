@@ -222,7 +222,8 @@
     "cast": "តួសម្តែង",
     "director": "អ្នកដឹកនាំ",
     "quality": "គុណភាព",
-    "specials": "វគ្គពិសេស"
+    "specials": "វគ្គពិសេស",
+    "seasonFilter": "រដូវ"
   },
   "watch": {
     "nowPlaying": "កំពុងចាក់",
