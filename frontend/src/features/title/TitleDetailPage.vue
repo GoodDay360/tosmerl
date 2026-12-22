@@ -730,6 +730,7 @@ html[lang='km'] .fx-detail-overview {
     background-color 0.2s ease;
 }
 .fx-season-select {
+  flex: 0 0 172px;
   width: 172px;
   max-width: 100%;
 }
@@ -775,6 +776,7 @@ html[lang='km'] .fx-detail-overview {
     width: 112px;
   }
   .fx-season-select {
+    flex-basis: 152px;
     width: 152px;
   }
 }
