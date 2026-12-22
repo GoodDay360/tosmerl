@@ -766,6 +766,103 @@ async fn favorite_lifecycle_memberships_tombstones_and_touch() {
 }
 
 #[tokio::test]
+async fn continue_view_returns_only_latest_progress_per_title() {
+    let db = TestDb::new().await;
+    let user_id = make_user(&db.pool).await;
+    favorites::put_favorite(&db.pool, user_id, "simkl:620", "tv")
+        .await
+        .unwrap();
+    let now = Utc::now();
+
+    progress::put_progress(
+        &db.pool,
+        user_id,
+        progress_input(
+            620,
+            "tv",
+            Some(1),
+            Some(1),
+            Some(10.0),
+            Some(100.0),
+            Some(now - ChronoDuration::seconds(20)),
+        ),
+    )
+    .await
+    .unwrap();
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    progress::put_progress(
+        &db.pool,
+        user_id,
+        progress_input(
+            620,
+            "tv",
+            Some(1),
+            Some(2),
+            Some(20.0),
+            Some(100.0),
+            Some(now - ChronoDuration::seconds(10)),
+        ),
+    )
+    .await
+    .unwrap();
+
+    let continue_filter = progress::ProgressWebsiteFilter {
+        view: progress::ProgressView::Continue,
+        media_type: None,
+        title_ref: None,
+    };
+    let (continue_list, _) =
+        progress::list_progress_website(&db.pool, user_id, &continue_filter, 24, 0)
+            .await
+            .unwrap();
+    assert_eq!(continue_list.len(), 1);
+    assert_eq!(continue_list[0].simkl_id, 620);
+    assert_eq!(continue_list[0].episode, Some(2));
+
+    // Once the latest episode is watched, older in-progress episodes no longer
+    // resurface the show in continue watching.
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    progress::put_progress(
+        &db.pool,
+        user_id,
+        progress_input(
+            620,
+            "tv",
+            Some(1),
+            Some(2),
+            Some(95.0),
+            Some(100.0),
+            Some(now - ChronoDuration::seconds(5)),
+        ),
+    )
+    .await
+    .unwrap();
+    let (continue_list, _) =
+        progress::list_progress_website(&db.pool, user_id, &continue_filter, 24, 0)
+            .await
+            .unwrap();
+    assert!(continue_list.is_empty());
+
+    // History still lists every episode.
+    let (history, _) = progress::list_progress_website(
+        &db.pool,
+        user_id,
+        &progress::ProgressWebsiteFilter {
+            view: progress::ProgressView::History,
+            media_type: Some("tv".to_string()),
+            title_ref: Some("simkl:620".to_string()),
+        },
+        24,
+        0,
+    )
+    .await
+    .unwrap();
+    assert_eq!(history.len(), 2);
+
+    db.cleanup().await;
+}
+
+#[tokio::test]
 async fn favorite_put_via_service_keeps_existing_title_metadata_ids() {
     let db = TestDb::new().await;
     let user_id = make_user(&db.pool).await;

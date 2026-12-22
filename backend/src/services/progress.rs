@@ -625,38 +625,63 @@ pub async fn list_progress_website(
     };
     let limit = limit.clamp(1, 500);
     let offset = offset.max(0);
-    let continue_only = filter.view == ProgressView::Continue;
-
-    let rows = sqlx::query_as::<_, ProgressJoinRow>(sqlx::AssertSqlSafe(format!(
-        r#"
-        SELECT {PROGRESS_JOIN_COLUMNS}
-        FROM watch_progress p
-        JOIN titles t ON t.id = p.title_id
-        WHERE p.user_id = $1
-          AND ($2::text IS NULL OR t.type = $2)
-          AND ($3::bigint IS NULL OR t.simkl_id = $3)
-          AND (NOT $4::boolean OR (
-                NOT p.watched
-                AND p.position_seconds IS NOT NULL
-                AND p.position_seconds > 0
-                AND EXISTS (
-                    SELECT 1
-                    FROM favorites f
-                    WHERE f.user_id = p.user_id AND f.title_id = p.title_id
-                )
-          ))
-        ORDER BY p.updated_at DESC, p.id DESC
-        LIMIT $5 OFFSET $6
-        "#
-    )))
-    .bind(user_id)
-    .bind(filter.media_type.as_deref())
-    .bind(simkl_id)
-    .bind(continue_only)
-    .bind(limit + 1)
-    .bind(offset)
-    .fetch_all(pool)
-    .await?;
+    let rows = if filter.view == ProgressView::Continue {
+        // Continue watching is one card per show: take each title's most recent
+        // progress row, then keep it only if it is still in progress.
+        sqlx::query_as::<_, ProgressJoinRow>(sqlx::AssertSqlSafe(format!(
+            r#"
+            SELECT {PROGRESS_JOIN_COLUMNS}
+            FROM (
+                SELECT DISTINCT ON (p.title_id) p.id
+                FROM watch_progress p
+                JOIN titles t ON t.id = p.title_id
+                WHERE p.user_id = $1
+                  AND ($2::text IS NULL OR t.type = $2)
+                  AND ($3::bigint IS NULL OR t.simkl_id = $3)
+                ORDER BY p.title_id, p.updated_at DESC, p.id DESC
+            ) latest
+            JOIN watch_progress p ON p.id = latest.id
+            JOIN titles t ON t.id = p.title_id
+            WHERE NOT p.watched
+              AND p.position_seconds IS NOT NULL
+              AND p.position_seconds > 0
+              AND EXISTS (
+                  SELECT 1
+                  FROM favorites f
+                  WHERE f.user_id = p.user_id AND f.title_id = p.title_id
+              )
+            ORDER BY p.updated_at DESC, p.id DESC
+            LIMIT $4 OFFSET $5
+            "#
+        )))
+        .bind(user_id)
+        .bind(filter.media_type.as_deref())
+        .bind(simkl_id)
+        .bind(limit + 1)
+        .bind(offset)
+        .fetch_all(pool)
+        .await?
+    } else {
+        sqlx::query_as::<_, ProgressJoinRow>(sqlx::AssertSqlSafe(format!(
+            r#"
+            SELECT {PROGRESS_JOIN_COLUMNS}
+            FROM watch_progress p
+            JOIN titles t ON t.id = p.title_id
+            WHERE p.user_id = $1
+              AND ($2::text IS NULL OR t.type = $2)
+              AND ($3::bigint IS NULL OR t.simkl_id = $3)
+            ORDER BY p.updated_at DESC, p.id DESC
+            LIMIT $4 OFFSET $5
+            "#
+        )))
+        .bind(user_id)
+        .bind(filter.media_type.as_deref())
+        .bind(simkl_id)
+        .bind(limit + 1)
+        .bind(offset)
+        .fetch_all(pool)
+        .await?
+    };
 
     let has_more = rows.len() as i64 > limit;
     let mut rows = rows;
