@@ -42,7 +42,11 @@ watch(
 </script>
 
 <template>
-  <footer class="fx-footbar" :class="{ 'is-visible': visible }" :aria-hidden="!visible">
+  <footer
+    class="fx-footbar"
+    :class="{ 'is-visible': visible, 'fx-footbar--docked': route.meta.bare !== true }"
+    :aria-hidden="!visible"
+  >
     <div class="fx-wrap fx-footbar-inner d-flex flex-wrap align-center justify-space-between ga-2 py-2">
       <span class="fx-footbar-text">
         {{ t('footer.createdBy') }}
@@ -113,7 +117,7 @@ watch(
   text-decoration: underline;
 }
 @media (max-width: 959px) {
-  .fx-footbar {
+  .fx-footbar.fx-footbar--docked {
     bottom: calc(82px + env(safe-area-inset-bottom, 0px));
   }
 }
