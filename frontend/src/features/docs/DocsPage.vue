@@ -191,6 +191,7 @@ onMounted(() => void load())
               :color="selectedTag === 'all' ? 'primary' : undefined"
               :variant="selectedTag === 'all' ? 'flat' : 'outlined'"
               size="small"
+              link
               @click="selectedTag = 'all'"
             >
               {{ t('common.all') }}
@@ -201,6 +202,7 @@ onMounted(() => void load())
               :color="selectedTag === tag ? 'primary' : undefined"
               :variant="selectedTag === tag ? 'flat' : 'outlined'"
               size="small"
+              link
               @click="selectedTag = tag"
             >
               {{ tag }}

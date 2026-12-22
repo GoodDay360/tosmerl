@@ -114,6 +114,7 @@ function accentSwatchStyle(accent: AccentKey): Record<string, string> {
           class="fx-theme-option"
           :class="{ 'is-active': prefs.theme === opt.value }"
           :aria-pressed="prefs.theme === opt.value"
+          v-ripple
           @click="prefs.setTheme(opt.value)"
         >
           <span class="fx-theme-swatch" :class="opt.swatchClass" :style="opt.swatchStyle">
@@ -139,6 +140,7 @@ function accentSwatchStyle(accent: AccentKey): Record<string, string> {
           :aria-label="t(accentLabels[accent])"
           :title="t(accentLabels[accent])"
           :aria-pressed="prefs.accent === accent"
+          v-ripple
           @click="prefs.setAccent(accent)"
         >
           <v-icon v-if="prefs.accent === accent" :icon="mdiCheck" size="18" />

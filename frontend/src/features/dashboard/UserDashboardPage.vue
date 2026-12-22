@@ -329,6 +329,7 @@ onMounted(() => void loadAll())
             <v-chip
               :color="favoriteFilter === 'all' ? 'primary' : undefined"
               :variant="favoriteFilter === 'all' ? 'flat' : 'outlined'"
+              link
               @click="favoriteFilter = 'all'"
             >
               {{ t('common.all') }}
@@ -338,6 +339,7 @@ onMounted(() => void loadAll())
               :key="category.id"
               :color="favoriteFilter === category.id ? 'primary' : undefined"
               :variant="favoriteFilter === category.id ? 'flat' : 'outlined'"
+              link
               @click="favoriteFilter = category.id"
             >
               {{ categoryLabel(category) }}

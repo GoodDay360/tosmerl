@@ -411,6 +411,7 @@ void auth
                     "
                     :variant="selectedProviderId === source.provider_id ? 'flat' : 'outlined'"
                     size="small"
+                    link
                     @click="switchProvider(source)"
                   >
                     {{ providerDisplayName(source.provider_id) }}
@@ -421,6 +422,7 @@ void auth
                     color="error"
                     variant="outlined"
                     size="small"
+                    link
                     @click="switchProvider(source)"
                   >
                     {{ providerDisplayName(source.provider_id) }}

@@ -163,6 +163,7 @@ onBeforeUnmount(() => {
           :color="type === opt.value ? 'primary' : undefined"
           :variant="type === opt.value ? 'flat' : 'outlined'"
           size="small"
+          link
           @click="type = opt.value"
         >
           {{ t(opt.labelKey) }}
@@ -198,6 +199,7 @@ onBeforeUnmount(() => {
             v-for="item in results"
             :key="`${item.type}-${item.simkl_id}`"
             rounded="lg"
+            link
             @click="goToResult(item)"
           >
             <template #prepend>

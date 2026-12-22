@@ -132,7 +132,7 @@ onBeforeUnmount(() => window.removeEventListener('scroll', onScroll))
                     <v-list-item to="/admin/simkl" :prepend-icon="mdiBookshelf" :title="t('nav.adminSimkl')" />
                   </template>
                   <v-divider class="my-1" />
-                  <v-list-item :prepend-icon="mdiLogout" :title="t('nav.logout')" @click="logout" />
+                  <v-list-item :prepend-icon="mdiLogout" :title="t('nav.logout')" link @click="logout" />
                 </v-list>
               </v-menu>
             </div>
@@ -233,7 +233,7 @@ onBeforeUnmount(() => window.removeEventListener('scroll', onScroll))
                 </div>
                 <v-divider class="my-1" />
                 <v-list density="comfortable" bg-color="transparent" nav class="py-0">
-                  <v-list-item :prepend-icon="mdiLogout" :title="t('nav.logout')" @click="logout" />
+                  <v-list-item :prepend-icon="mdiLogout" :title="t('nav.logout')" link @click="logout" />
                 </v-list>
               </v-card>
             </v-menu>

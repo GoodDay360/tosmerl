@@ -30,6 +30,7 @@ const options: Array<{ value: Locale; key: 'lang.en' | 'lang.km' }> = [
         :key="opt.value"
         :prepend-icon="prefs.locale === opt.value ? mdiCheck : undefined"
         :active="prefs.locale === opt.value"
+        link
         @click="prefs.setLocale(opt.value)"
       >
         <v-list-item-title>{{ t(opt.key) }}</v-list-item-title>
