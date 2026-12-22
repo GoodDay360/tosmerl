@@ -17,6 +17,7 @@ use crate::{
 };
 
 pub const WATCHED_RATIO: f64 = 0.9;
+pub const MIN_PROGRESS_SAVE_INTERVAL_SECONDS: i64 = 10;
 
 #[derive(Debug, Clone)]
 pub struct ProgressInput {
@@ -414,9 +415,14 @@ pub async fn put_progress_favorite_only(
     if !title_is_favorite(pool, user_id, validated.simkl_id, &validated.media_type).await? {
         return Ok(None);
     }
-    put_validated_progress(pool, user_id, validated)
-        .await
-        .map(Some)
+    put_validated_progress(
+        pool,
+        user_id,
+        validated,
+        Some(MIN_PROGRESS_SAVE_INTERVAL_SECONDS),
+    )
+    .await
+    .map(Some)
 }
 
 /// Create or update one progress item. Older client timestamps are ignored
@@ -428,13 +434,14 @@ pub async fn put_progress(
     input: ProgressInput,
 ) -> Result<ProgressPutResult, ServiceError> {
     let validated = validate_input(input)?;
-    put_validated_progress(pool, user_id, validated).await
+    put_validated_progress(pool, user_id, validated, None).await
 }
 
 async fn put_validated_progress(
     pool: &PgPool,
     user_id: Uuid,
     validated: ValidatedProgress,
+    min_interval_seconds: Option<i64>,
 ) -> Result<ProgressPutResult, ServiceError> {
     let mut tx = pool.begin().await?;
     lock_user(&mut tx, user_id).await?;
@@ -500,6 +507,20 @@ async fn put_validated_progress(
                 applied: payload_matches,
                 progress: record_from_db(existing, &title),
             });
+        }
+        if let Some(min_interval) = min_interval_seconds {
+            let elapsed = validated
+                .client_updated_at
+                .signed_duration_since(existing.client_updated_at);
+            if elapsed < Duration::seconds(min_interval)
+                && validated.watched == existing.watched
+            {
+                tx.commit().await?;
+                return Ok(ProgressPutResult {
+                    applied: false,
+                    progress: record_from_db(existing, &title),
+                });
+            }
         }
 
         let updated = sqlx::query_as::<_, ProgressDbRow>(sqlx::AssertSqlSafe(format!(

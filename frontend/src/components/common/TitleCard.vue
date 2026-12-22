@@ -59,9 +59,8 @@ function onFavoriteUpdated(value: boolean): void {
   <v-card
     :to="titleRoute"
     class="fx-poster-card d-flex flex-column"
-    :class="[widthClass, { 'is-favorite': isFavorite }]"
+    :class="[widthClass, aosAnimation, 'animate__animated', { 'is-favorite': isFavorite }]"
     :style="aosStyle"
-    :data-aos="aosAnimation"
     elevation="0"
     rounded="lg"
     v-ripple
@@ -119,6 +118,10 @@ function onFavoriteUpdated(value: boolean): void {
 </template>
 
 <style scoped>
+.fx-poster-card.animate__animated {
+  animation-duration: 450ms;
+  animation-fill-mode: both;
+}
 .fx-poster-card,
 .fx-poster-card:hover,
 .fx-poster-card:focus,
