@@ -1,6 +1,6 @@
 [package]
 name = "tosmerl-server"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 rust-version = "1.94"
 description = "TosMerl backend server: website API, external sync API, and static frontend host"
@@ -52,3 +52,9 @@ uuid = { version = "1", features = ["v4", "serde"] }
 [dev-dependencies]
 tempfile = "3"
 tower = { version = "0.5.3", features = ["util"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true
+codegen-units = 1
