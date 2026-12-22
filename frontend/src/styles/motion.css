@@ -1,4 +1,4 @@
-/* Reduced motion: disable AOS, Animate.css, transitions, ripple and smooth scroll. */
+/* Reduced motion: disable AOS, Animate.css, transitions and smooth scroll; keep ripple feedback visible. */
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto !important;
@@ -17,11 +17,6 @@
     animation: none !important;
     transition: none !important;
     animation-delay: 0ms !important;
-  }
-  .v-ripple__container,
-  .v-ripple__animation {
-    display: none !important;
-    animation: none !important;
   }
   .fx-poster-card:hover,
   .fx-poster-card:focus-within {
