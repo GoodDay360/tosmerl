@@ -1,0 +1,143 @@
+@layer theme, base, vuetify-core, vuetify-components, vuetify-overrides, vuetify-utilities, vuetify-final, components, utilities;
+
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities);
+@import 'vuetify/styles';
+@import './components.css' layer(components);
+@import './motion.css' layer(utilities);
+
+@theme {
+  --breakpoint-sm: 600px;
+  --breakpoint-md: 960px;
+  --breakpoint-lg: 1280px;
+  --breakpoint-xl: 1920px;
+}
+
+@theme inline {
+  --font-sans: var(--app-font-family);
+  --color-primary: rgb(var(--v-theme-primary));
+  --color-secondary: rgb(var(--v-theme-secondary));
+  --color-error: rgb(var(--v-theme-error));
+  --color-info: rgb(var(--v-theme-info));
+  --color-success: rgb(var(--v-theme-success));
+  --color-warning: rgb(var(--v-theme-warning));
+  --color-background: rgb(var(--v-theme-background));
+  --color-surface: rgb(var(--v-theme-surface));
+  --color-on-surface: rgb(var(--v-theme-on-surface));
+}
+
+:root {
+  --app-font-family: 'Noto Sans', 'Noto Sans Khmer', sans-serif;
+  --v-font-body: var(--app-font-family);
+  --v-font-heading: var(--app-font-family);
+  --fx-wrap: 1600px;
+  --fx-radius-card: 14px;
+  --fx-radius-panel: 24px;
+}
+
+html {
+  background: rgb(var(--v-theme-background));
+  color: rgb(var(--v-theme-on-background));
+  font-family: var(--app-font-family);
+  text-size-adjust: 100%;
+}
+
+html[lang='km'] {
+  --app-font-family: 'Noto Sans Khmer', 'Noto Sans', sans-serif;
+  line-height: 1.75;
+}
+
+body {
+  margin: 0;
+  background: rgb(var(--v-theme-background));
+  color: rgb(var(--v-theme-on-background));
+  font-family: var(--app-font-family);
+  overflow-x: clip;
+}
+
+*:focus-visible {
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: 2px;
+}
+
+/* Vuetify draws the focus ring on the outlined .v-field; the global outline on
+   the inner input would paint a second rectangle inside it. */
+.v-field input:focus-visible,
+.v-field textarea:focus-visible,
+.v-field select:focus-visible {
+  outline: none;
+}
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: var(--app-font-family);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.18;
+  }
+  html[lang='km'] h1,
+  html[lang='km'] h2,
+  html[lang='km'] h3,
+  html[lang='km'] h4,
+  html[lang='km'] h5,
+  html[lang='km'] h6 {
+    letter-spacing: 0;
+    line-height: 1.5;
+  }
+}
+
+html[lang='km'] .v-btn,
+html[lang='km'] .v-chip,
+html[lang='km'] .v-label,
+html[lang='km'] .v-tab,
+html[lang='km'] .v-list-item-title {
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+}
+
+html[lang='km'] .v-btn {
+  min-height: 40px;
+  height: auto;
+  white-space: normal;
+}
+
+html[lang='km'] .v-field {
+  height: auto;
+  min-height: 56px;
+}
+
+html[lang='km'] p,
+html[lang='km'] .text-body-2,
+html[lang='km'] .text-body-1 {
+  line-height: 1.75;
+}
+
+.v-btn__content {
+  gap: 0.4rem;
+}
+
+.v-ripple__animation {
+  background-color: currentColor;
+}
+
+.v-application {
+  font-family: var(--app-font-family);
+  background: rgb(var(--v-theme-background));
+  color: rgb(var(--v-theme-on-background));
+}
+
+img,
+video,
+iframe {
+  max-width: 100%;
+}

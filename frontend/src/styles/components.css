@@ -1,0 +1,328 @@
+/* Direction A "Glass Marquee" — colors only from Vuetify/Catppuccin CSS vars. */
+
+.fx-wrap {
+  width: 100%;
+  max-width: var(--fx-wrap);
+  margin-inline: auto;
+  padding-inline: 16px;
+}
+
+@media (min-width: 600px) {
+  .fx-wrap {
+    padding-inline: 24px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .fx-wrap {
+    padding-inline: 40px;
+  }
+}
+
+.fx-glass {
+  background: rgba(var(--v-theme-surface), 0.72);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  border: 1px solid rgba(var(--v-theme-overlay0), 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(var(--v-theme-text), 0.1),
+    0 12px 34px rgba(var(--v-theme-crust), 0.35);
+}
+
+.fx-glass-strong {
+  background: rgba(var(--v-theme-mantle), 0.88);
+  backdrop-filter: blur(40px) saturate(160%);
+  -webkit-backdrop-filter: blur(40px) saturate(160%);
+  border: 1px solid rgba(var(--v-theme-overlay0), 0.34);
+  box-shadow:
+    inset 0 1px 0 rgba(var(--v-theme-text), 0.12),
+    0 30px 80px rgba(var(--v-theme-crust), 0.55);
+}
+
+.fx-glass-chip {
+  background: rgba(var(--v-theme-surface), 0.62);
+  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  border: 1px solid rgba(var(--v-theme-overlay0), 0.28);
+  box-shadow: inset 0 1px 0 rgba(var(--v-theme-text), 0.1);
+}
+
+.fx-header-shell {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  padding-top: env(safe-area-inset-top, 0px);
+  transition: background-color 0.3s ease;
+}
+
+.fx-header-shell.is-scrolled {
+  background: linear-gradient(
+    to bottom,
+    rgba(var(--v-theme-base), 0.9),
+    rgba(var(--v-theme-base), 0.45) 70%,
+    transparent
+  );
+}
+
+.fx-hero {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.fx-hero-backdrop {
+  position: absolute;
+  inset: -8%;
+  z-index: -2;
+  background-size: cover;
+  background-position: center 22%;
+  filter: blur(42px) saturate(1.4) brightness(0.55);
+  opacity: 0.5;
+  transform: scale(1.05);
+}
+
+.fx-hero-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(to bottom, rgba(var(--v-theme-base), 0.55) 0%, transparent 24%),
+    linear-gradient(
+      to top,
+      rgba(var(--v-theme-base), 0.98) 0%,
+      rgba(var(--v-theme-base), 0.72) 22%,
+      rgba(var(--v-theme-base), 0.32) 48%,
+      transparent 72%
+    ),
+    linear-gradient(to right, rgba(var(--v-theme-base), 0.9) 0%, rgba(var(--v-theme-base), 0.4) 42%, transparent 72%);
+}
+
+.fx-hero-art {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background-size: cover;
+  background-position: center 25%;
+}
+
+.fx-poster-card {
+  transition:
+    transform 0.3s cubic-bezier(0.25, 1, 0.5, 1),
+    box-shadow 0.3s ease,
+    border-color 0.3s ease;
+  border: 1px solid rgba(var(--v-theme-overlay0), 0.24);
+  background: rgb(var(--v-theme-surface));
+  box-shadow: 0 10px 30px -18px rgba(var(--v-theme-crust), 0.9);
+}
+
+@media (hover: hover) {
+  .fx-poster-card:hover,
+  .fx-poster-card:focus-within {
+    transform: translateY(-4px);
+    border-color: rgba(var(--v-theme-primary), 0.55);
+    box-shadow: 0 22px 44px -20px rgba(var(--v-theme-crust), 0.9);
+  }
+  .fx-poster-card:hover .fx-poster-img,
+  .fx-poster-card:focus-within .fx-poster-img {
+    transform: scale(1.04);
+  }
+}
+
+.fx-poster-img {
+  transition: transform 0.5s cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+.fx-progress-track {
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(var(--v-theme-text), 0.2);
+  overflow: hidden;
+}
+
+.fx-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: rgb(var(--v-theme-primary));
+}
+
+.fx-rail {
+  display: flex;
+  gap: 16px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  padding-bottom: 8px;
+}
+
+.fx-rail::-webkit-scrollbar {
+  display: none;
+}
+
+.fx-rail > * {
+  scroll-snap-align: start;
+  flex: 0 0 auto;
+}
+
+.fx-skeleton {
+  background: linear-gradient(
+    90deg,
+    rgba(var(--v-theme-surface), 0.55) 25%,
+    rgba(var(--v-theme-surface0), 0.75) 37%,
+    rgba(var(--v-theme-surface), 0.55) 63%
+  );
+  background-size: 400% 100%;
+  animation: fx-shimmer 1.4s ease infinite;
+}
+
+@keyframes fx-shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: 0 0;
+  }
+}
+
+.animate__animated.fx-anim-450 {
+  animation-duration: 450ms;
+}
+
+.fx-search-dialog .v-overlay__scrim {
+  transition-duration: 0.001ms !important;
+}
+
+.fx-dock {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.fx-scroll-x {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.fx-scroll-x::-webkit-scrollbar {
+  display: none;
+}
+
+.fx-hero-title {
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.08;
+}
+
+html[lang='km'] .fx-hero-title {
+  letter-spacing: 0;
+  line-height: 1.45;
+}
+
+/* AOS: visible by default; hidden state only after AOS initializes successfully. */
+html.aos-ready [data-aos] {
+  opacity: 0;
+}
+
+html.aos-ready [data-aos].animate__animated {
+  opacity: 1;
+  animation-fill-mode: both;
+}
+
+[data-aos].animate__animated {
+  animation-duration: 450ms;
+}
+
+.fx-fade-enter-active,
+.fx-fade-leave-active {
+  transition: opacity 0.2s ease;
+}
+.fx-fade-enter-from,
+.fx-fade-leave-to {
+  opacity: 0;
+}
+
+.fx-list-move {
+  transition: transform 0.3s ease;
+}
+
+/* Hero CTA pill and quiet icon actions (Catppuccin-tokenized across all flavors). */
+.fx-pill-cta.v-btn {
+  min-height: 52px;
+  min-width: 200px;
+  padding-inline: 22px;
+  background: rgb(var(--v-theme-text)) !important;
+  color: rgb(var(--v-theme-base)) !important;
+  box-shadow: 0 14px 34px -16px rgba(var(--v-theme-crust), 0.75);
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease;
+}
+.fx-pill-cta.v-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 18px 42px -16px rgba(var(--v-theme-crust), 0.85);
+}
+.fx-pill-cta.v-btn .v-btn__content {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  font-weight: 700;
+}
+.fx-cta-progress {
+  display: inline-block;
+  width: 64px;
+  height: 4px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(var(--v-theme-base), 0.22);
+  flex-shrink: 0;
+}
+.fx-cta-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: rgb(var(--v-theme-base));
+}
+.fx-cta-primary {
+  max-width: 100%;
+}
+.fx-cta-full-mobile .v-btn__content {
+  justify-content: space-between;
+}
+.fx-hero-quiet-btn.v-btn {
+  color: rgb(var(--v-theme-text));
+  opacity: 0.86;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.fx-hero-quiet-btn.v-btn:hover {
+  opacity: 1;
+}
+.fx-hero-icon-btn.v-btn {
+  color: rgb(var(--v-theme-text));
+  opacity: 0.84;
+}
+.fx-hero-icon-btn.v-btn:hover,
+.fx-hero-icon-btn.v-btn:focus-visible {
+  opacity: 1;
+  background: rgba(var(--v-theme-text), 0.1) !important;
+}
+@media (max-width: 599px) {
+  .fx-cta-responsive.v-btn {
+    width: 100%;
+  }
+  .fx-cta-responsive.v-btn .v-btn__content {
+    justify-content: space-between;
+  }
+}
+.fx-hero-icon-btn.v-btn {
+  min-width: 44px;
+  min-height: 44px;
+}
+.fx-hero-quiet-btn.v-btn {
+  min-height: 44px;
+}
+
+[data-aos].animate__animated[data-aos-delay='50'] {
+  animation-delay: 50ms;
+}
+[data-aos].animate__animated[data-aos-delay='100'] {
+  animation-delay: 100ms;
+}

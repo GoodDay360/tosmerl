@@ -1,0 +1,4 @@
+html[data-flavor="latte"]{background:#eff1f5;color:#4c4f69;color-scheme:light;--boot-surface:#ccd0da;--boot-mauve:#8839ef;--boot-base:#eff1f5;--boot-mantle:#e6e9ef;--boot-crust:#dce0e8;--boot-text:#4c4f69}
+html[data-flavor="frappe"]{background:#303446;color:#c6d0f5;color-scheme:dark;--boot-surface:#414559;--boot-mauve:#ca9ee6;--boot-base:#303446;--boot-mantle:#292c3c;--boot-crust:#232634;--boot-text:#c6d0f5}
+html[data-flavor="macchiato"]{background:#24273a;color:#cad3f5;color-scheme:dark;--boot-surface:#363a4f;--boot-mauve:#c6a0f6;--boot-base:#24273a;--boot-mantle:#1e2030;--boot-crust:#181926;--boot-text:#cad3f5}
+html[data-flavor="mocha"]{background:#1e1e2e;color:#cdd6f4;color-scheme:dark;--boot-surface:#313244;--boot-mauve:#cba6f7;--boot-base:#1e1e2e;--boot-mantle:#181825;--boot-crust:#11111b;--boot-text:#cdd6f4}

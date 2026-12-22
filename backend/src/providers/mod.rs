@@ -1,0 +1,1198 @@
+use std::collections::HashSet;
+
+use axum::http::StatusCode;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sqlx::{FromRow, PgPool};
+use uuid::Uuid;
+
+use crate::{
+    error::ApiError,
+    services::{self, parse_title_ref},
+    time::format_timestamp,
+};
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ProviderCapabilities {
+    pub progress: bool,
+    pub seek: bool,
+    pub resume: bool,
+    pub subtitles: bool,
+}
+
+impl ProviderCapabilities {
+    const fn none() -> Self {
+        Self {
+            progress: false,
+            seek: false,
+            resume: false,
+            subtitles: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResolutionMode {
+    Mapping,
+    ExternalId,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ProviderMeta {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub supported_types: &'static [&'static str],
+    pub capabilities: ProviderCapabilities,
+    pub resolution_mode: ResolutionMode,
+    pub allowed_origins: &'static [&'static str],
+    pub default_base_url: Option<&'static str>,
+    pub supports_admin_mappings: bool,
+    pub default_priority: i32,
+}
+
+pub const PROVIDERS: &[ProviderMeta] = &[
+    ProviderMeta {
+        id: "framextv",
+        name: "frameXTV",
+        supported_types: &["movie", "tv", "anime"],
+        capabilities: ProviderCapabilities {
+            progress: true,
+            seek: true,
+            resume: true,
+            subtitles: true,
+        },
+        resolution_mode: ResolutionMode::ExternalId,
+        allowed_origins: &["https://framextv.app"],
+        default_base_url: Some("https://framextv.app"),
+        supports_admin_mappings: false,
+        default_priority: 10,
+    },
+    ProviderMeta {
+        id: "vidsrc",
+        name: "VidSrc",
+        supported_types: &["movie", "tv"],
+        capabilities: ProviderCapabilities::none(),
+        resolution_mode: ResolutionMode::ExternalId,
+        allowed_origins: &["https://vidsrc.to"],
+        default_base_url: Some("https://vidsrc.to"),
+        supports_admin_mappings: false,
+        default_priority: 15,
+    },
+    ProviderMeta {
+        id: "superembed",
+        name: "SuperEmbed",
+        supported_types: &["movie", "tv"],
+        capabilities: ProviderCapabilities::none(),
+        resolution_mode: ResolutionMode::ExternalId,
+        allowed_origins: &["https://multiembed.mov", "https://streamingnow.mov"],
+        default_base_url: Some("https://multiembed.mov"),
+        supports_admin_mappings: false,
+        default_priority: 16,
+    },
+    ProviderMeta {
+        id: "youtube",
+        name: "YouTube",
+        supported_types: &["movie", "tv", "anime"],
+        capabilities: ProviderCapabilities {
+            progress: true,
+            seek: true,
+            resume: true,
+            subtitles: false,
+        },
+        resolution_mode: ResolutionMode::Mapping,
+        allowed_origins: &[
+            "https://www.youtube-nocookie.com",
+            "https://www.youtube.com",
+        ],
+        default_base_url: Some("https://www.youtube-nocookie.com"),
+        supports_admin_mappings: true,
+        default_priority: 20,
+    },
+    ProviderMeta {
+        id: "vimeo",
+        name: "Vimeo",
+        supported_types: &["movie", "tv", "anime"],
+        capabilities: ProviderCapabilities {
+            progress: true,
+            seek: true,
+            resume: true,
+            subtitles: false,
+        },
+        resolution_mode: ResolutionMode::Mapping,
+        allowed_origins: &["https://player.vimeo.com"],
+        default_base_url: Some("https://player.vimeo.com"),
+        supports_admin_mappings: true,
+        default_priority: 30,
+    },
+    ProviderMeta {
+        id: "internet_archive",
+        name: "Internet Archive",
+        supported_types: &["movie", "tv", "anime"],
+        capabilities: ProviderCapabilities::none(),
+        resolution_mode: ResolutionMode::Mapping,
+        allowed_origins: &["https://archive.org"],
+        default_base_url: Some("https://archive.org"),
+        supports_admin_mappings: true,
+        default_priority: 40,
+    },
+    ProviderMeta {
+        id: "personal_library",
+        name: "Personal Library",
+        supported_types: &["movie", "tv", "anime"],
+        capabilities: ProviderCapabilities {
+            progress: true,
+            seek: true,
+            resume: true,
+            subtitles: false,
+        },
+        resolution_mode: ResolutionMode::Mapping,
+        allowed_origins: &[],
+        default_base_url: None,
+        supports_admin_mappings: true,
+        default_priority: 50,
+    },
+];
+
+pub fn all_providers() -> &'static [ProviderMeta] {
+    PROVIDERS
+}
+
+pub fn find_provider(id: &str) -> Option<&'static ProviderMeta> {
+    PROVIDERS.iter().find(|provider| provider.id == id)
+}
+
+pub fn allowed_origins_for_provider(id: &str) -> &'static [&'static str] {
+    find_provider(id)
+        .map(|provider| provider.allowed_origins)
+        .unwrap_or(&[])
+}
+
+pub fn effective_allowed_origins(meta: &ProviderMeta, base_url: Option<&str>) -> Vec<String> {
+    let mut origins: Vec<String> = meta
+        .allowed_origins
+        .iter()
+        .map(|origin| (*origin).to_string())
+        .collect();
+    if let Some(base) = base_url {
+        if !origins.iter().any(|origin| origin == base) {
+            origins.push(base.to_string());
+        }
+    }
+    origins
+}
+
+/// Normalize an admin-entered provider hostname/base URL to an https origin.
+pub fn normalize_provider_base_url(raw: &str) -> Result<String, &'static str> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 255 {
+        return Err("base_url must be 1..255 characters");
+    }
+    let candidate = if trimmed.contains("://") {
+        trimmed.to_string()
+    } else {
+        format!("https://{trimmed}")
+    };
+    let url = url::Url::parse(&candidate).map_err(|_| "base_url must be a valid hostname")?;
+    if url.scheme() != "https" {
+        return Err("base_url must use https");
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("base_url must not include credentials");
+    }
+    if url.host_str().is_none() {
+        return Err("base_url must include a hostname");
+    }
+    if url.path() != "/" && !url.path().is_empty() {
+        return Err("base_url must be an origin without a path");
+    }
+    if url.query().is_some() || url.fragment().is_some() {
+        return Err("base_url must not include a query or fragment");
+    }
+    Ok(url.origin().ascii_serialization())
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ProviderInfo {
+    pub id: String,
+    pub name: String,
+    pub priority: i32,
+    pub supported_types: Vec<String>,
+    pub source_type: String,
+    pub capabilities: ProviderCapabilities,
+    pub allowed_origins: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AdminProvider {
+    pub id: String,
+    pub name: String,
+    pub enabled: bool,
+    pub priority: i32,
+    pub supported_types: Vec<String>,
+    pub source_type: String,
+    pub capabilities: ProviderCapabilities,
+    pub allowed_origins: Vec<String>,
+    pub base_url: Option<String>,
+    pub rights_source: Option<String>,
+    pub rights_url: Option<String>,
+    pub supports_admin_mappings: bool,
+}
+
+impl AdminProvider {
+    pub fn to_provider_info(&self) -> ProviderInfo {
+        ProviderInfo {
+            id: self.id.clone(),
+            name: self.name.clone(),
+            priority: self.priority,
+            supported_types: self.supported_types.clone(),
+            source_type: self.source_type.clone(),
+            capabilities: self.capabilities,
+            allowed_origins: self.allowed_origins.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct ProviderRow {
+    pub id: String,
+    pub name: String,
+    pub enabled: bool,
+    pub priority: i32,
+    pub base_url: Option<String>,
+    pub rights_source: Option<String>,
+    pub rights_url: Option<String>,
+}
+
+async fn load_provider_rows(pool: &PgPool) -> Result<Vec<ProviderRow>, sqlx::Error> {
+    sqlx::query_as::<_, ProviderRow>(
+        r#"
+        SELECT id, name, enabled, priority, base_url, rights_source, rights_url
+        FROM providers
+        ORDER BY priority ASC, id ASC
+        "#,
+    )
+    .fetch_all(pool)
+    .await
+}
+
+fn admin_provider_from_row(row: ProviderRow, meta: &ProviderMeta) -> AdminProvider {
+    AdminProvider {
+        id: meta.id.to_string(),
+        name: meta.name.to_string(),
+        enabled: row.enabled,
+        priority: row.priority,
+        supported_types: meta
+            .supported_types
+            .iter()
+            .map(|value| (*value).to_string())
+            .collect(),
+        source_type: "direct".to_string(),
+        capabilities: meta.capabilities,
+        allowed_origins: effective_allowed_origins(meta, row.base_url.as_deref()),
+        base_url: row.base_url,
+        rights_source: row.rights_source,
+        rights_url: row.rights_url,
+        supports_admin_mappings: meta.supports_admin_mappings,
+    }
+}
+
+/// Enabled providers, merged with their database priority/state, ordered by
+/// priority then id.
+pub async fn list_enabled_providers(pool: &PgPool) -> Result<Vec<ProviderInfo>, sqlx::Error> {
+    let rows = load_provider_rows(pool).await?;
+    let mut out = Vec::new();
+    for row in rows {
+        if !row.enabled {
+            continue;
+        }
+        let Some(meta) = find_provider(&row.id) else {
+            tracing::warn!(provider_id = %row.id, "ignoring unknown provider row");
+            continue;
+        };
+        out.push(admin_provider_from_row(row, meta).to_provider_info());
+    }
+    Ok(out)
+}
+
+pub async fn list_admin_providers(pool: &PgPool) -> Result<Vec<AdminProvider>, sqlx::Error> {
+    let rows = load_provider_rows(pool).await?;
+    let mut out = Vec::new();
+    for row in rows {
+        let Some(meta) = find_provider(&row.id) else {
+            tracing::warn!(provider_id = %row.id, "ignoring unknown provider row");
+            continue;
+        };
+        out.push(admin_provider_from_row(row, meta));
+    }
+    Ok(out)
+}
+
+pub async fn get_admin_provider(
+    pool: &PgPool,
+    provider_id: &str,
+) -> Result<Option<AdminProvider>, sqlx::Error> {
+    let row = sqlx::query_as::<_, ProviderRow>(
+        r#"
+        SELECT id, name, enabled, priority, base_url, rights_source, rights_url
+        FROM providers
+        WHERE id = $1
+        "#,
+    )
+    .bind(provider_id)
+    .fetch_optional(pool)
+    .await?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let Some(meta) = find_provider(&row.id) else {
+        return Ok(None);
+    };
+    Ok(Some(admin_provider_from_row(row, meta)))
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct MappingRow {
+    pub id: Uuid,
+    pub provider_id: String,
+    pub simkl_id: i64,
+    pub media_type: String,
+    pub season_number: Option<i32>,
+    pub episode_number: Option<i32>,
+    pub video_id: String,
+    pub url: Option<String>,
+    pub rights_source: String,
+    pub rights_url: Option<String>,
+    pub label: Option<String>,
+    pub is_trailer: bool,
+    pub enabled: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct MappingView {
+    pub id: String,
+    pub provider_id: String,
+    pub title_ref: String,
+    #[serde(rename = "type")]
+    pub media_type: String,
+    pub video_id: String,
+    pub url: Option<String>,
+    pub season: Option<i32>,
+    pub episode: Option<i32>,
+    pub rights_source: String,
+    pub rights_url: Option<String>,
+    pub label: Option<String>,
+    pub is_trailer: bool,
+    pub active: bool,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+impl MappingRow {
+    pub fn to_view(&self) -> MappingView {
+        MappingView {
+            id: self.id.to_string(),
+            provider_id: self.provider_id.clone(),
+            title_ref: services::format_title_ref(self.simkl_id),
+            media_type: self.media_type.clone(),
+            video_id: self.video_id.clone(),
+            url: self.url.clone(),
+            season: self.season_number,
+            episode: self.episode_number,
+            rights_source: self.rights_source.clone(),
+            rights_url: self.rights_url.clone(),
+            label: self.label.clone(),
+            is_trailer: self.is_trailer,
+            active: self.enabled,
+            created_at: format_timestamp(self.created_at),
+            updated_at: format_timestamp(self.updated_at),
+        }
+    }
+}
+
+pub const MAPPING_SELECT_COLUMNS: &str = r#"
+    m.id, m.provider_id, t.simkl_id, t.type AS media_type,
+    m.season_number, m.episode_number, m.video_id, m.url,
+    m.rights_source, m.rights_url, m.label, m.is_trailer, m.enabled,
+    m.created_at, m.updated_at
+"#;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ResolveSource {
+    pub provider_id: String,
+    pub priority: i32,
+    pub url: String,
+    pub source_type: String,
+    pub capabilities: ProviderCapabilities,
+    pub allowed_origins: Vec<String>,
+    pub is_trailer: bool,
+    pub video_id: Option<String>,
+    pub season: Option<i32>,
+    pub episode: Option<i32>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct WatchLink {
+    pub name: String,
+    pub url: String,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ResolveResponse {
+    pub title_ref: String,
+    #[serde(rename = "type")]
+    pub media_type: String,
+    pub season: Option<i32>,
+    pub episode: Option<i32>,
+    pub availability: String,
+    pub selected_provider_id: Option<String>,
+    pub sources: Vec<ResolveSource>,
+    pub where_to_watch: Vec<WatchLink>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ResolveTarget {
+    pub title_ref: String,
+    pub media_type: String,
+    pub season: Option<i32>,
+    pub episode: Option<i32>,
+    pub provider_id: Option<String>,
+}
+
+#[derive(FromRow)]
+struct ResolveTitleRow {
+    id: Uuid,
+    media_type: String,
+    simkl_id: i64,
+    tmdb_id: Option<String>,
+    imdb_id: Option<String>,
+    anilist_id: Option<String>,
+    watch_links: Value,
+}
+
+#[derive(FromRow)]
+struct ResolveMappingRow {
+    provider_id: String,
+    season_number: Option<i32>,
+    episode_number: Option<i32>,
+    video_id: String,
+    url: Option<String>,
+    label: Option<String>,
+    is_trailer: bool,
+}
+
+fn provider_not_found() -> ApiError {
+    ApiError::new(
+        StatusCode::NOT_FOUND,
+        "PROVIDER_NOT_FOUND",
+        "Provider not found",
+    )
+}
+
+fn provider_disabled() -> ApiError {
+    ApiError::new(
+        StatusCode::FORBIDDEN,
+        "PROVIDER_DISABLED",
+        "Provider is disabled",
+    )
+}
+
+fn title_not_found() -> ApiError {
+    ApiError::new(StatusCode::NOT_FOUND, "TITLE_NOT_FOUND", "Title not found")
+}
+
+fn title_type_conflict() -> ApiError {
+    ApiError::new(
+        StatusCode::CONFLICT,
+        "TITLE_TYPE_CONFLICT",
+        "Title type does not match the stored record",
+    )
+}
+
+fn invalid_query(field: &str, message: &str) -> ApiError {
+    ApiError::new(
+        StatusCode::BAD_REQUEST,
+        "INVALID_QUERY",
+        "One or more query parameters are invalid",
+    )
+    .with_details(json!({"field": field, "reason": message}))
+}
+
+fn validation(field: &str, reason: &str) -> ApiError {
+    ApiError::validation("Request validation failed")
+        .with_details(json!({"field": field, "reason": reason}))
+}
+
+fn parse_optional_i32(raw: Option<&str>, field: &str) -> Result<Option<i32>, ApiError> {
+    match raw.map(str::trim).filter(|value| !value.is_empty()) {
+        None => Ok(None),
+        Some(value) => value
+            .parse::<i32>()
+            .map(Some)
+            .map_err(|_| invalid_query(field, &format!("{field} must be an integer"))),
+    }
+}
+
+pub fn parse_resolve_target(
+    title_ref: &str,
+    media_type: &str,
+    season_raw: Option<&str>,
+    episode_raw: Option<&str>,
+    provider_id: Option<&str>,
+) -> Result<ResolveTarget, ApiError> {
+    let simkl_id = parse_title_ref(title_ref).map_err(ApiError::from)?;
+    let media_type = if media_type.trim().is_empty() {
+        // The title row can supply the type only after parsing; callers pass
+        // type explicitly. Defaulting to the ref prefix is not possible.
+        return Err(invalid_query("type", "type is required"));
+    } else {
+        media_type.trim().to_ascii_lowercase()
+    };
+    if !matches!(media_type.as_str(), "movie" | "tv" | "anime") {
+        return Err(invalid_query("type", "type must be movie, tv, or anime"));
+    }
+    let season = parse_optional_i32(season_raw, "season")?;
+    let episode = parse_optional_i32(episode_raw, "episode")?;
+    if media_type == "movie" {
+        if season.is_some() || episode.is_some() {
+            return Err(validation(
+                "season",
+                "season and episode must be omitted for a movie",
+            ));
+        }
+    } else {
+        match (season, episode) {
+            (None, None) => {}
+            (Some(season), Some(episode)) => {
+                if !(0..=9999).contains(&season) {
+                    return Err(validation("season", "season must be 0..9999"));
+                }
+                if !(1..=99_999).contains(&episode) {
+                    return Err(validation("episode", "episode must be 1..99999"));
+                }
+            }
+            _ => {
+                return Err(validation(
+                    "season",
+                    "season and episode must be provided together",
+                ))
+            }
+        }
+    }
+    let provider_id = provider_id
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToString::to_string);
+    Ok(ResolveTarget {
+        title_ref: services::format_title_ref(simkl_id),
+        media_type,
+        season,
+        episode,
+        provider_id,
+    })
+}
+
+fn provider_for_resolve<'a>(
+    provider_id: &str,
+    rows: &'a [ProviderRow],
+) -> Result<(&'static ProviderMeta, &'a ProviderRow), ApiError> {
+    let meta = find_provider(provider_id).ok_or_else(provider_not_found)?;
+    let row = rows
+        .iter()
+        .find(|row| row.id == provider_id)
+        .ok_or_else(provider_not_found)?;
+    if !row.enabled {
+        return Err(provider_disabled());
+    }
+    Ok((meta, row))
+}
+
+fn is_numeric_external_id(raw: &str) -> bool {
+    !raw.is_empty()
+        && raw.len() <= 19
+        && raw.bytes().all(|byte| byte.is_ascii_digit())
+        && raw.chars().any(|ch| ch != '0')
+}
+
+fn source_capabilities(meta: &ProviderMeta) -> ProviderCapabilities {
+    meta.capabilities
+}
+
+fn is_imdb_external_id(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    trimmed.len() > 2
+        && trimmed.len() <= 19
+        && trimmed.starts_with("tt")
+        && trimmed[2..].bytes().all(|byte| byte.is_ascii_digit())
+}
+
+fn external_provider_id<'a>(tmdb_id: Option<&'a str>, imdb_id: Option<&'a str>) -> Option<&'a str> {
+    if let Some(tmdb) = tmdb_id
+        .map(str::trim)
+        .filter(|id| is_numeric_external_id(id))
+    {
+        return Some(tmdb);
+    }
+    imdb_id.map(str::trim).filter(|id| is_imdb_external_id(id))
+}
+
+fn build_external_provider_url(
+    meta: &ProviderMeta,
+    base_url: Option<&str>,
+    target: &ResolveTarget,
+    tmdb_id: Option<&str>,
+    imdb_id: Option<&str>,
+    anilist_id: Option<&str>,
+) -> Option<String> {
+    let base = base_url.or(meta.default_base_url)?;
+    match meta.id {
+        "framextv" => build_frame_tv_url(base, target, tmdb_id, anilist_id),
+        "vidsrc" => {
+            let id = external_provider_id(tmdb_id, imdb_id)?;
+            match target.media_type.as_str() {
+                "movie" => Some(format!("{base}/embed/movie/{id}")),
+                "tv" => {
+                    let season = target.season?;
+                    let episode = target.episode?;
+                    if !(0..=9999).contains(&season) || !(1..=99_999).contains(&episode) {
+                        return None;
+                    }
+                    Some(format!("{base}/embed/tv/{id}/{season}/{episode}"))
+                }
+                _ => None,
+            }
+        }
+        "superembed" => {
+            let tmdb = tmdb_id
+                .map(str::trim)
+                .filter(|id| is_numeric_external_id(id));
+            let imdb = imdb_id.map(str::trim).filter(|id| is_imdb_external_id(id));
+            match target.media_type.as_str() {
+                "movie" => {
+                    if let Some(tmdb) = tmdb {
+                        Some(format!("{base}/?video_id={tmdb}&tmdb=1"))
+                    } else {
+                        imdb.map(|id| format!("{base}/?video_id={id}"))
+                    }
+                }
+                "tv" => {
+                    let season = target.season?;
+                    let episode = target.episode?;
+                    if !(0..=9999).contains(&season) || !(1..=99_999).contains(&episode) {
+                        return None;
+                    }
+                    if let Some(tmdb) = tmdb {
+                        Some(format!(
+                            "{base}/?video_id={tmdb}&tmdb=1&s={season}&e={episode}"
+                        ))
+                    } else {
+                        imdb.map(|id| {
+                            format!("{base}/?video_id={id}&s={season}&e={episode}")
+                        })
+                    }
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+fn build_frame_tv_url(
+    base: &str,
+    target: &ResolveTarget,
+    tmdb_id: Option<&str>,
+    anilist_id: Option<&str>,
+) -> Option<String> {
+    match target.media_type.as_str() {
+        "movie" => {
+            let tmdb = tmdb_id?.trim();
+            if !is_numeric_external_id(tmdb) {
+                return None;
+            }
+            Some(format!("{base}/embed/{tmdb}"))
+        }
+        "tv" => {
+            let tmdb = tmdb_id?.trim();
+            if !is_numeric_external_id(tmdb) {
+                return None;
+            }
+            let season = target.season?;
+            let episode = target.episode?;
+            if !(0..=9999).contains(&season) || !(1..=99_999).contains(&episode) {
+                return None;
+            }
+            Some(format!("{base}/embed/{tmdb}/{season}/{episode}"))
+        }
+        "anime" => {
+            let anilist = anilist_id?.trim();
+            if !is_numeric_external_id(anilist) {
+                return None;
+            }
+            Some(format!("{base}/embed/anime/{anilist}"))
+        }
+        _ => None,
+    }
+}
+
+pub fn validate_video_id(provider_id: &str, video_id: &str) -> Result<(), String> {
+    let video_id = video_id.trim();
+    if video_id.is_empty() || video_id.len() > 200 {
+        return Err("video_id must be 1..200 characters".to_string());
+    }
+    match provider_id {
+        "youtube" => {
+            if video_id.len() == 11
+                && video_id
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+            {
+                Ok(())
+            } else {
+                Err("youtube video_id must be 11 characters of [A-Za-z0-9_-]".to_string())
+            }
+        }
+        "vimeo" => {
+            if video_id.chars().all(|ch| ch.is_ascii_digit()) {
+                Ok(())
+            } else {
+                Err("vimeo video_id must be numeric".to_string())
+            }
+        }
+        "internet_archive" => {
+            if video_id.len() <= 200
+                && video_id
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'))
+            {
+                Ok(())
+            } else {
+                Err("internet_archive video_id must match [A-Za-z0-9._-]".to_string())
+            }
+        }
+        "personal_library" => Ok(()),
+        _ => Err("provider does not accept explicit video IDs".to_string()),
+    }
+}
+
+pub fn validate_mapping_url(provider_id: &str, raw: &str) -> Result<(), String> {
+    validate_mapping_url_with_base(provider_id, raw, None)
+}
+
+pub fn validate_mapping_url_with_base(
+    provider_id: &str,
+    raw: &str,
+    base_url: Option<&str>,
+) -> Result<(), String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 2048 {
+        return Err("url must be 1..2048 characters".to_string());
+    }
+    if provider_id == "personal_library" {
+        if trimmed.starts_with('/') {
+            if trimmed.starts_with("//") {
+                return Err("url must not be protocol-relative".to_string());
+            }
+            return Ok(());
+        }
+        let url = url::Url::parse(trimmed).map_err(|_| "url must be a valid URL".to_string())?;
+        return match url.scheme() {
+            "https" => Ok(()),
+            "http"
+                if url
+                    .host_str()
+                    .map(|host| {
+                        matches!(
+                            host.trim_start_matches('[').trim_end_matches(']'),
+                            "localhost" | "127.0.0.1" | "::1"
+                        )
+                    })
+                    .unwrap_or(false) =>
+            {
+                Ok(())
+            }
+            "http" => Err("url must use https (plain HTTP only for localhost)".to_string()),
+            _ => Err("url must use https or a local path".to_string()),
+        };
+    }
+    let url = url::Url::parse(trimmed).map_err(|_| "url must be a valid URL".to_string())?;
+    if url.scheme() != "https" {
+        return Err("url must use https".to_string());
+    }
+    let origin = url.origin().ascii_serialization();
+    let allowed = allowed_origins_for_provider(provider_id);
+    if !allowed.iter().any(|candidate| *candidate == origin)
+        && base_url != Some(origin.as_str())
+    {
+        return Err("url origin is not allowed for this provider".to_string());
+    }
+    Ok(())
+}
+
+fn build_mapping_source(
+    meta: &ProviderMeta,
+    priority: i32,
+    mapping: &ResolveMappingRow,
+    target: &ResolveTarget,
+    frontend_url: Option<&str>,
+    base_url: Option<&str>,
+) -> Option<ResolveSource> {
+    let base = base_url.or(meta.default_base_url);
+    let url = match mapping
+        .url
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        Some(existing) => {
+            if validate_mapping_url_with_base(meta.id, existing, base_url).is_err() {
+                tracing::warn!(
+                    provider_id = meta.id,
+                    "ignoring provider mapping with disallowed URL"
+                );
+                return None;
+            }
+            existing.to_string()
+        }
+        None => match meta.id {
+            "youtube" => {
+                if validate_video_id(meta.id, &mapping.video_id).is_err() {
+                    return None;
+                }
+                let base = base?;
+                let mut url = url::Url::parse(&format!("{base}/embed/placeholder")).ok()?;
+                url.set_path(&format!("/embed/{}", mapping.video_id.trim()));
+                {
+                    let mut query = url.query_pairs_mut();
+                    query.append_pair("enablejsapi", "1");
+                    query.append_pair("playsinline", "1");
+                    query.append_pair("rel", "0");
+                    if let Some(origin) = frontend_url.filter(|value| !value.is_empty()) {
+                        query.append_pair("origin", origin);
+                    }
+                }
+                url.to_string()
+            }
+            "vimeo" => {
+                if validate_video_id(meta.id, &mapping.video_id).is_err() {
+                    return None;
+                }
+                let base = base?;
+                format!("{base}/video/{}?controls=1", mapping.video_id.trim())
+            }
+            "internet_archive" => {
+                if validate_video_id(meta.id, &mapping.video_id).is_err() {
+                    return None;
+                }
+                let base = base?;
+                format!("{base}/embed/{}", mapping.video_id.trim())
+            }
+            _ => return None,
+        },
+    };
+    Some(ResolveSource {
+        provider_id: meta.id.to_string(),
+        priority,
+        url,
+        source_type: "direct".to_string(),
+        capabilities: source_capabilities(meta),
+        allowed_origins: effective_allowed_origins(meta, base_url),
+        is_trailer: mapping.is_trailer,
+        video_id: Some(mapping.video_id.clone()),
+        season: target.season,
+        episode: target.episode,
+    })
+}
+
+fn mapping_matches_target(mapping: &ResolveMappingRow, target: &ResolveTarget) -> bool {
+    if mapping.is_trailer {
+        return true;
+    }
+    if target.media_type == "movie" {
+        mapping.season_number.is_none() && mapping.episode_number.is_none()
+    } else {
+        match (target.season, target.episode) {
+            (Some(season), Some(episode)) => {
+                mapping.season_number == Some(season) && mapping.episode_number == Some(episode)
+            }
+            _ => false,
+        }
+    }
+}
+
+fn parse_watch_links(value: &Value) -> Vec<WatchLink> {
+    let Some(items) = value.as_array() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for item in items {
+        let (raw_url, raw_name) = match item {
+            Value::String(url) => (Some(url.as_str()), None),
+            Value::Object(object) => (
+                object.get("url").and_then(Value::as_str),
+                object
+                    .get("name")
+                    .or_else(|| object.get("label"))
+                    .and_then(Value::as_str),
+            ),
+            _ => (None, None),
+        };
+        let Some(raw_url) = raw_url.map(str::trim).filter(|url| !url.is_empty()) else {
+            continue;
+        };
+        let url = match url::Url::parse(raw_url) {
+            Ok(url) if url.scheme() == "https" => url,
+            _ => continue,
+        };
+        let name = raw_name
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(ToString::to_string)
+            .or_else(|| url.host_str().map(ToString::to_string))
+            .unwrap_or_else(|| "Watch".to_string());
+        out.push(WatchLink {
+            name,
+            url: url.to_string(),
+            source: "simkl".to_string(),
+        });
+        if out.len() >= 10 {
+            break;
+        }
+    }
+    out
+}
+
+/// Resolve eligible direct providers for a stored title. This function never
+/// calls Simkl; it only uses stored external IDs, mappings, blocks and links.
+pub async fn resolve_providers(
+    pool: &PgPool,
+    frontend_url: Option<&str>,
+    target: ResolveTarget,
+) -> Result<ResolveResponse, ApiError> {
+    let provider_rows = load_provider_rows(pool).await.map_err(ApiError::internal)?;
+
+    if let Some(provider_id) = target.provider_id.as_deref() {
+        let _ = provider_for_resolve(provider_id, &provider_rows)?;
+    }
+
+    let simkl_id = parse_title_ref(&target.title_ref).map_err(ApiError::from)?;
+    let title_row = sqlx::query_as::<_, ResolveTitleRow>(
+        r#"
+        SELECT id, type AS media_type, simkl_id, tmdb_id, imdb_id, anilist_id, watch_links
+        FROM titles
+        WHERE simkl_id = $1 AND type = $2
+        ORDER BY created_at ASC, id ASC
+        LIMIT 1
+        "#,
+    )
+    .bind(simkl_id)
+    .bind(&target.media_type)
+    .fetch_optional(pool)
+    .await
+    .map_err(ApiError::internal)?
+    .ok_or_else(title_not_found)?;
+    if title_row.media_type != target.media_type {
+        return Err(title_type_conflict());
+    }
+
+    let blocked: HashSet<String> =
+        sqlx::query_scalar("SELECT provider_id FROM provider_title_blocks WHERE title_id = $1")
+            .bind(title_row.id)
+            .fetch_all(pool)
+            .await
+            .map_err(ApiError::internal)?
+            .into_iter()
+            .collect();
+
+    let mappings = sqlx::query_as::<_, ResolveMappingRow>(
+        r#"
+        SELECT provider_id, season_number, episode_number, video_id, url, label, is_trailer
+        FROM provider_mappings
+        WHERE title_id = $1 AND enabled = true AND source_type = 'direct'
+        ORDER BY created_at ASC, id ASC
+        "#,
+    )
+    .bind(title_row.id)
+    .fetch_all(pool)
+    .await
+    .map_err(ApiError::internal)?;
+
+    let mut sources: Vec<ResolveSource> = Vec::new();
+
+    for row in &provider_rows {
+        if !row.enabled {
+            continue;
+        }
+        if let Some(filter) = target.provider_id.as_deref() {
+            if row.id != filter {
+                continue;
+            }
+        }
+        if blocked.contains(&row.id) {
+            continue;
+        }
+        let Some(meta) = find_provider(&row.id) else {
+            continue;
+        };
+        if !meta.supported_types.contains(&target.media_type.as_str()) {
+            continue;
+        }
+        match meta.resolution_mode {
+            ResolutionMode::ExternalId => {
+                if let Some(url) = build_external_provider_url(
+                    meta,
+                    row.base_url.as_deref(),
+                    &target,
+                    title_row.tmdb_id.as_deref(),
+                    title_row.imdb_id.as_deref(),
+                    title_row.anilist_id.as_deref(),
+                ) {
+                    sources.push(ResolveSource {
+                        provider_id: meta.id.to_string(),
+                        priority: row.priority,
+                        url,
+                        source_type: "direct".to_string(),
+                        capabilities: source_capabilities(meta),
+                        allowed_origins: effective_allowed_origins(meta, row.base_url.as_deref()),
+                        is_trailer: false,
+                        video_id: None,
+                        season: target.season,
+                        episode: target.episode,
+                    });
+                }
+            }
+            ResolutionMode::Mapping => {
+                if !meta.supports_admin_mappings {
+                    continue;
+                }
+                let mut selected_playable = false;
+                for mapping in mappings
+                    .iter()
+                    .filter(|mapping| mapping.provider_id == meta.id)
+                {
+                    if !mapping_matches_target(mapping, &target) {
+                        continue;
+                    }
+                    if !mapping.is_trailer && selected_playable {
+                        continue;
+                    }
+                    let Some(source) =
+                        build_mapping_source(
+                            meta,
+                            row.priority,
+                            mapping,
+                            &target,
+                            frontend_url,
+                            row.base_url.as_deref(),
+                        )
+                    else {
+                        continue;
+                    };
+                    if !source.is_trailer {
+                        selected_playable = true;
+                    }
+                    sources.push(source);
+                }
+            }
+        }
+    }
+
+    let mut where_to_watch = parse_watch_links(&title_row.watch_links);
+    let mut seen_watch_urls: HashSet<String> =
+        where_to_watch.iter().map(|link| link.url.clone()).collect();
+    let playable_urls: HashSet<String> = sources
+        .iter()
+        .filter(|source| !source.is_trailer)
+        .map(|source| source.url.clone())
+        .collect();
+    for mapping in &mappings {
+        if mapping.is_trailer || blocked.contains(&mapping.provider_id) {
+            continue;
+        }
+        let Some(raw_url) = mapping
+            .url
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        else {
+            continue;
+        };
+        let Some(meta) = find_provider(&mapping.provider_id) else {
+            continue;
+        };
+        let provider_would_be_playable = provider_rows
+            .iter()
+            .find(|row| row.id == mapping.provider_id)
+            .map(|row| row.enabled && meta.supported_types.contains(&target.media_type.as_str()))
+            .unwrap_or(false);
+        if provider_would_be_playable {
+            continue;
+        }
+        if validate_mapping_url(meta.id, raw_url).is_err() {
+            continue;
+        }
+        let Ok(parsed) = url::Url::parse(raw_url) else {
+            continue;
+        };
+        if parsed.scheme() != "https" {
+            continue;
+        }
+        let url = parsed.to_string();
+        if playable_urls.contains(&url)
+            || playable_urls
+                .iter()
+                .any(|playable| playable.trim() == raw_url)
+            || !seen_watch_urls.insert(url.clone())
+        {
+            continue;
+        }
+        let name = mapping
+            .label
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(ToString::to_string)
+            .unwrap_or_else(|| meta.name.to_string());
+        where_to_watch.push(WatchLink {
+            name,
+            url,
+            source: "provider_mapping".to_string(),
+        });
+        if where_to_watch.len() >= 10 {
+            break;
+        }
+    }
+
+    sources.sort_by(|left, right| {
+        left.priority
+            .cmp(&right.priority)
+            .then_with(|| left.is_trailer.cmp(&right.is_trailer))
+            .then_with(|| left.provider_id.cmp(&right.provider_id))
+    });
+
+    let selected_provider_id = sources
+        .iter()
+        .find(|source| !source.is_trailer)
+        .map(|source| source.provider_id.clone());
+    let availability = if selected_provider_id.is_some() {
+        "playable"
+    } else if !where_to_watch.is_empty() {
+        "where_to_watch"
+    } else {
+        "not_available"
+    };
+
+    Ok(ResolveResponse {
+        title_ref: services::format_title_ref(title_row.simkl_id),
+        media_type: title_row.media_type,
+        season: target.season,
+        episode: target.episode,
+        availability: availability.to_string(),
+        selected_provider_id,
+        sources,
+        where_to_watch,
+    })
+}

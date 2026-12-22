@@ -1,0 +1,11 @@
+# Local environment files (never commit real values)
+.env
+.env.*
+!.env.example
+
+# Build output and local caches
+/target/
+**/*.rs.bk
+*.pdb
+*.profraw
+/.sqlx/target/

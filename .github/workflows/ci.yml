@@ -1,0 +1,223 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  SQLX_OFFLINE: "true"
+
+jobs:
+  backend:
+    name: Backend (format, lint, test, release build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      APP_ENV: development
+      SERVER_MODE: full
+      SERVER_HOST: 127.0.0.1
+      SERVER_PORT: "8080"
+      FRONTEND_URL: http://localhost:5173
+      PUBLIC_API_ENABLED: "true"
+      DATABASE_HOST: 127.0.0.1
+      DATABASE_PORT: "5432"
+      DATABASE_NAME: tosmerl
+      DATABASE_USER: tosmerl
+      DATABASE_PASSWORD: "Ci#Pass@123"
+      DATABASE_SSL_MODE: disable
+      DATABASE_MAX_CONNECTIONS: "10"
+      SIMKL_CLIENT_ID: ci-test-only-client-id
+      ADMIN_USER: admin
+      ADMIN_PASSWORD: "ci-test-only-password-0001"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Remove frontend to verify backend independence
+        run: rm -rf frontend
+
+      - name: Install and start native PostgreSQL
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y postgresql postgresql-contrib
+          psql --version
+          sudo service postgresql start || true
+          if ! pg_isready -h 127.0.0.1 -p 5432 >/dev/null 2>&1; then
+            sudo pg_ctlcluster "$(ls /etc/postgresql | sort -V | tail -1)" main start
+          fi
+          for attempt in $(seq 1 30); do
+            if pg_isready -h 127.0.0.1 -p 5432; then
+              break
+            fi
+            if [ "$attempt" -eq 30 ]; then
+              echo "PostgreSQL did not become ready" >&2
+              exit 1
+            fi
+            sleep 1
+          done
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE tosmerl LOGIN SUPERUSER PASSWORD 'Ci#Pass@123';"
+          sudo -u postgres createdb -O tosmerl tosmerl
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend -> target
+
+      - name: Check backend formatting
+        working-directory: backend
+        run: cargo fmt --all -- --check
+
+      - name: Lint backend
+        working-directory: backend
+        run: cargo clippy --all-targets --all-features --locked -- -D warnings
+
+      - name: Test backend
+        working-directory: backend
+        run: cargo test --all-targets --locked
+
+      - name: Build backend release with SQLx offline data
+        working-directory: backend
+        run: cargo build --release --locked
+
+      - name: Verify backend binary version
+        working-directory: backend
+        run: ./target/release/tosmerl-server --version
+
+  frontend:
+    name: Frontend (format, lint, typecheck, test, build, dist verify)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Verify Node engine
+        run: |
+          node -e "const [major, minor] = process.versions.node.split('.').map(Number); if (major < 22 || (major === 22 && minor < 12)) { console.error('Node 22.12 or newer is required'); process.exit(1); }"
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Check frontend formatting
+        run: npm run format:check
+
+      - name: Lint frontend
+        run: npm run lint
+
+      - name: Typecheck frontend
+        run: npm run typecheck
+
+      - name: Test frontend
+        run: npm run test
+
+      - name: Build frontend and set secret canaries
+        env:
+          VITE_API_BASE_URL: http://localhost:8080/api
+          SIMKL_CLIENT_ID: ci-canary-simkl-secret-do-not-use
+          ADMIN_PASSWORD: ci-canary-admin-secret-do-not-use
+          DATABASE_PASSWORD: ci-canary-database-secret-do-not-use
+        run: npm run build
+
+      - name: Verify built frontend
+        run: npm run verify:dist
+
+      - name: Check built frontend for backend secrets and external fonts
+        working-directory: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          if grep -R -q -E 'ci-canary-(simkl|admin|database)-secret' frontend/dist; then
+            echo "Backend secret canary leaked into frontend/dist" >&2
+            grep -R -n -E 'ci-canary-(simkl|admin|database)-secret' frontend/dist >&2
+            exit 1
+          fi
+          if grep -R -q -E 'tml_[A-Za-z0-9_-]{43}' frontend/dist; then
+            echo "Token-shaped literal found in frontend/dist" >&2
+            grep -R -n -E 'tml_[A-Za-z0-9_-]{43}' frontend/dist >&2
+            exit 1
+          fi
+          if [ -f frontend/.env ]; then
+            if grep -v -E '^[[:space:]]*(#|$)' frontend/.env | grep -v -E '^VITE_API_BASE_URL='; then
+              echo "frontend/.env contains a non-VITE variable; frontend env is public" >&2
+              exit 1
+            fi
+          fi
+          if grep -R -q -E 'fonts\.(googleapis|gstatic)\.com' frontend/dist; then
+            echo "Built frontend references Google Fonts; fonts must be bundled" >&2
+            grep -R -n -E 'fonts\.(googleapis|gstatic)\.com' frontend/dist >&2
+            exit 1
+          fi
+          echo "Frontend secret and external-font scan OK"
+
+      - name: Check translation key parity
+        working-directory: ${{ github.workspace }}
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const path = require('path');
+
+          const candidates = [
+            'frontend/src/i18n/locales',
+            'frontend/src/locales',
+            'frontend/locales',
+          ];
+          const dir = candidates.find(
+            (candidate) =>
+              fs.existsSync(path.join(candidate, 'en.json')) &&
+              fs.existsSync(path.join(candidate, 'km.json'))
+          );
+          if (!dir) {
+            console.error(
+              'Locale files not found: expected en.json and km.json under frontend/src/i18n/locales, frontend/src/locales or frontend/locales'
+            );
+            process.exit(1);
+          }
+
+          const flatten = (value, prefix = '', out = new Set()) => {
+            if (value && typeof value === 'object' && !Array.isArray(value)) {
+              for (const [key, child] of Object.entries(value)) {
+                flatten(child, prefix ? `${prefix}.${key}` : key, out);
+              }
+            } else {
+              out.add(prefix);
+            }
+            return out;
+          };
+
+          const load = (file) => JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
+          const enKeys = flatten(load('en.json'));
+          const kmKeys = flatten(load('km.json'));
+          const missingInKm = [...enKeys].filter((key) => !kmKeys.has(key)).sort();
+          const missingInEn = [...kmKeys].filter((key) => !enKeys.has(key)).sort();
+
+          if (missingInKm.length || missingInEn.length) {
+            if (missingInKm.length) console.error('Missing in km.json:', missingInKm);
+            if (missingInEn.length) console.error('Missing in en.json:', missingInEn);
+            process.exit(1);
+          }
+          console.log(`Locale parity OK: ${enKeys.size} keys in ${dir}`);
+          NODE

@@ -1,0 +1,34 @@
+/* Reduced motion: disable AOS, Animate.css, transitions, ripple and smooth scroll. */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+  [data-aos] {
+    opacity: 1 !important;
+    transform: none !important;
+    animation: none !important;
+    transition: none !important;
+    animation-delay: 0ms !important;
+  }
+  .v-ripple__container,
+  .v-ripple__animation {
+    display: none !important;
+    animation: none !important;
+  }
+  .fx-poster-card:hover,
+  .fx-poster-card:focus-within {
+    transform: none;
+  }
+  .fx-poster-card:hover .fx-poster-img,
+  .fx-poster-card:focus-within .fx-poster-img {
+    transform: none;
+  }
+}

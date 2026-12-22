@@ -1,0 +1,155 @@
+import type { MediaType, ResolveSource } from '@/lib/types'
+import type { AdapterParseState, ProviderAdapter, ProviderInbound } from './types'
+import { frameXtvAdapter } from './frameXtv'
+import { vidsrcAdapter } from './vidsrc'
+import { superembedAdapter } from './superembed'
+import { youtubeAdapter } from './youtube'
+import { vimeoAdapter } from './vimeo'
+import { internetArchiveAdapter } from './internetArchive'
+
+export const adapters: readonly ProviderAdapter[] = [
+  frameXtvAdapter,
+  vidsrcAdapter,
+  superembedAdapter,
+  youtubeAdapter,
+  vimeoAdapter,
+  internetArchiveAdapter,
+]
+
+export function getAdapter(id: string): ProviderAdapter | null {
+  return adapters.find((adapter) => adapter.id === id) ?? null
+}
+
+function isHttpsOrigin(origin: string): boolean {
+  try {
+    const url = new URL(origin)
+    return url.protocol === 'https:' && url.origin === origin
+  } catch {
+    return false
+  }
+}
+
+export function adapterAllowedOrigins(adapter: ProviderAdapter, source?: ResolveSource): string[] {
+  if (source?.allowed_origins?.length) {
+    const origins = source.allowed_origins.filter(isHttpsOrigin)
+    if (origins.length) return origins
+  }
+  return [...adapter.allowedOrigins]
+}
+
+export function validateSourceUrl(adapter: ProviderAdapter, source: ResolveSource): string | null {
+  if (source.source_type !== 'direct') return null
+  const candidate = source.url || adapter.buildEmbedUrl(source)
+  if (!candidate) return null
+  try {
+    const url = new URL(candidate)
+    if (url.protocol !== 'https:') return null
+    const allowed = adapterAllowedOrigins(adapter, source)
+    if (!allowed.includes(url.origin)) return null
+    return url.toString()
+  } catch {
+    return null
+  }
+}
+
+export function isDirectMediaProvider(providerId: string): boolean {
+  return ['direct', 'local', 'personal_library'].includes(providerId)
+}
+
+export function orderedPlayableSources(
+  sources: ResolveSource[],
+  failedProviderIds: readonly string[] = [],
+): ResolveSource[] {
+  const failed = new Set(failedProviderIds)
+  return sources
+    .filter((source) => source.source_type === 'direct' && !source.is_trailer && !failed.has(source.provider_id))
+    .filter((source) => {
+      if (isDirectMediaProvider(source.provider_id)) return Boolean(source.url)
+      const adapter = getAdapter(source.provider_id)
+      return adapter !== null && validateSourceUrl(adapter, source) !== null
+    })
+    .slice()
+    .sort((a, b) => a.priority - b.priority || a.provider_id.localeCompare(b.provider_id))
+}
+
+export function pickNextSource(
+  sources: ResolveSource[],
+  failedProviderIds: readonly string[] = [],
+): ResolveSource | null {
+  return orderedPlayableSources(sources, failedProviderIds)[0] ?? null
+}
+
+export interface MessageLike {
+  origin: string
+  source: unknown
+  data: unknown
+}
+
+export function parseProviderMessage(
+  providerId: string,
+  event: MessageLike,
+  iframeWindow: unknown,
+  sourceAllowedOrigins?: readonly string[],
+  state?: AdapterParseState,
+): ProviderInbound | null {
+  const adapter = getAdapter(providerId)
+  if (!adapter) return null
+  if (!iframeWindow || event.source !== iframeWindow) return null
+  const allowed = sourceAllowedOrigins?.length
+    ? sourceAllowedOrigins.filter(isHttpsOrigin)
+    : [...adapter.allowedOrigins]
+  if (!allowed.includes(event.origin)) return null
+  return adapter.parseData(event.data, state)
+}
+
+export function adapterSupportsType(providerId: string, type: MediaType): boolean {
+  const adapter = getAdapter(providerId)
+  return adapter ? adapter.supportedTypes.includes(type) : false
+}
+
+export interface ProviderCommand {
+  name: 'play' | 'pause' | 'seek' | 'seekBy' | 'restart' | 'getState'
+  payload?: Record<string, unknown>
+}
+
+export function sendProviderCommand(
+  providerId: string,
+  iframeWindow: Window | null | undefined,
+  command: ProviderCommand,
+  sourceAllowedOrigins?: readonly string[],
+): boolean {
+  if (!iframeWindow) return false
+  const adapter = getAdapter(providerId)
+  if (!adapter) return false
+  const origin = sourceAllowedOrigins?.find(isHttpsOrigin) ?? adapter.allowedOrigins[0]
+  if (!origin) return false
+  try {
+    if (providerId === 'framextv') {
+      iframeWindow.postMessage({ type: 'frameXTV:command', command: command.name, ...(command.payload ?? {}) }, origin)
+      return true
+    }
+    if (providerId === 'vimeo') {
+      const method =
+        command.name === 'seek' ? 'setCurrentTime' : command.name === 'seekBy' ? 'setCurrentTime' : command.name
+      const value = command.name === 'seek' ? command.payload?.time : command.payload?.value
+      iframeWindow.postMessage(value !== undefined ? { method, value } : { method }, origin)
+      return true
+    }
+    if (providerId === 'youtube') {
+      const funcs: Record<string, string> = {
+        play: 'playVideo',
+        pause: 'pauseVideo',
+        seek: 'seekTo',
+        getState: 'getCurrentTime',
+      }
+      const func = funcs[command.name]
+      if (!func) return false
+      const args = command.name === 'seek' ? [command.payload?.time ?? 0, true] : []
+      iframeWindow.postMessage(JSON.stringify({ event: 'command', func, args }), origin)
+      return true
+    }
+  } catch {
+    return false
+  }
+  return false
+}
