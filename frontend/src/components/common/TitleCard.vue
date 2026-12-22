@@ -264,4 +264,47 @@ function onFavoriteUpdated(value: boolean): void {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+@media (hover: none) {
+  .fx-card-favorite {
+    opacity: 1;
+  }
+}
+@media (max-width: 599px) {
+  .fx-poster-media {
+    border-radius: 12px;
+  }
+  .fx-rating-chip {
+    top: 6px;
+    left: 6px;
+    gap: 3px;
+    padding: 3px 6px;
+    font-size: 11px;
+  }
+  .fx-card-favorite {
+    top: 6px;
+    right: 6px;
+  }
+  .fx-card-favorite :deep(.v-btn) {
+    width: 32px;
+    height: 32px;
+  }
+  .fx-card-copy {
+    padding: 8px 1px 2px;
+  }
+  .fx-card-title {
+    font-size: 13.5px;
+  }
+  .fx-card-meta {
+    gap: 4px;
+    font-size: 11.5px;
+  }
+}
+@media (max-width: 359px) {
+  .fx-card-title {
+    font-size: 13px;
+  }
+  .fx-card-meta {
+    font-size: 11px;
+  }
+}
 </style>

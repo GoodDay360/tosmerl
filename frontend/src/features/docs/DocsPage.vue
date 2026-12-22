@@ -130,15 +130,16 @@ onMounted(() => void load())
 
 <template>
   <div class="fx-wrap py-6 d-flex flex-column ga-5">
-    <div class="d-flex flex-wrap align-end justify-space-between ga-3">
-      <div class="d-flex align-center ga-3">
+    <div class="fx-docs-header d-flex flex-wrap align-end justify-space-between ga-3">
+      <div class="fx-docs-heading d-flex align-start ga-2">
         <v-btn variant="text" :icon="mdiArrowLeft" to="/api-access" :aria-label="t('docs.backToApi')" />
-        <div>
+        <div class="min-w-0">
           <h1 class="text-h5 text-sm-h4 font-weight-bold">{{ t('docs.title') }}</h1>
           <p class="text-body-2 text-medium-emphasis mt-1">{{ t('docs.intro') }}</p>
         </div>
       </div>
       <v-btn
+        class="fx-docs-open"
         :href="rawUrl"
         target="_blank"
         rel="noopener noreferrer"
@@ -172,15 +173,13 @@ onMounted(() => void load())
       </v-card>
 
       <v-card class="fx-glass rounded-xl pa-4 pa-sm-5" elevation="0" data-test="api-guide">
-        <h2 class="text-h6 font-weight-bold mb-2">{{ t('docs.guideTitle') }}</h2>
-        <v-list density="compact" bg-color="transparent">
-          <v-list-item v-for="(item, idx) in guideItems" :key="idx" class="px-0">
-            <template #prepend>
-              <v-chip size="x-small" color="primary" variant="tonal">{{ idx + 1 }}</v-chip>
-            </template>
-            <v-list-item-title class="text-body-2 text-wrap">{{ item }}</v-list-item-title>
-          </v-list-item>
-        </v-list>
+        <h2 class="text-h6 font-weight-bold mb-3">{{ t('docs.guideTitle') }}</h2>
+        <ol class="fx-guide-list">
+          <li v-for="(item, idx) in guideItems" :key="idx" class="fx-guide-item">
+            <v-chip size="x-small" color="primary" variant="tonal" class="fx-guide-num">{{ idx + 1 }}</v-chip>
+            <span class="text-body-2">{{ item }}</span>
+          </li>
+        </ol>
       </v-card>
 
       <v-card class="fx-glass rounded-xl pa-4 pa-sm-5" elevation="0">
@@ -235,10 +234,14 @@ onMounted(() => void load())
             </div>
             <div v-if="ep.codeSamples.length" class="mt-3 d-flex flex-column ga-2">
               <div class="text-caption font-weight-bold">{{ t('docs.examples') }}</div>
-              <div v-for="(sample, idx) in ep.codeSamples" :key="`${ep.method}-${ep.path}-${idx}`">
-                <div class="text-caption text-medium-emphasis mb-1">{{ sampleLabel(sample) }}</div>
+              <details
+                v-for="(sample, idx) in ep.codeSamples"
+                :key="`${ep.method}-${ep.path}-${idx}`"
+                class="fx-sample-details"
+              >
+                <summary class="fx-sample-summary">{{ sampleLabel(sample) }}</summary>
                 <pre class="fx-docs-pre fx-sample">{{ sample.source }}</pre>
-              </div>
+              </details>
             </div>
           </v-card>
         </div>
@@ -267,16 +270,95 @@ onMounted(() => void load())
   border-radius: 14px;
 }
 .fx-sample {
-  max-height: 220px;
+  max-height: 260px;
+}
+.fx-sample-details {
+  border: 1px solid rgba(var(--v-theme-overlay0), 0.22);
+  border-radius: 10px;
+  background: rgba(var(--v-theme-surface0), 0.3);
+  overflow: hidden;
+}
+.fx-sample-summary {
+  cursor: pointer;
+  padding: 8px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: rgb(var(--v-theme-subtext0));
+  user-select: none;
+}
+.fx-sample-summary:hover {
+  color: rgb(var(--v-theme-text));
+}
+.fx-sample-details[open] .fx-sample-summary {
+  border-bottom: 1px solid rgba(var(--v-theme-overlay0), 0.2);
+}
+.fx-sample-details .fx-docs-pre {
+  border: 0;
+  border-radius: 0;
+  max-height: 260px;
 }
 .fx-docs-pre {
   max-height: 460px;
   overflow: auto;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(var(--v-theme-surface0), 0.55);
+  border: 1px solid rgba(var(--v-theme-overlay0), 0.2);
   font-size: 12px;
   line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-word;
   color: rgb(var(--v-theme-subtext0));
+}
+.fx-docs-heading {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.fx-docs-heading h1 {
+  overflow-wrap: anywhere;
+}
+.fx-docs-heading .v-btn {
+  flex: 0 0 auto;
+}
+.fx-guide-list {
+  list-style: none;
   margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.fx-guide-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  line-height: 1.55;
+}
+.fx-guide-num {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+@media (max-width: 599px) {
+  .fx-docs-header {
+    align-items: stretch !important;
+  }
+  .fx-docs-heading {
+    flex: 1 1 100%;
+  }
+  .fx-docs-heading h1 {
+    font-size: 1.5rem;
+    line-height: 1.25;
+  }
+  .fx-docs-open {
+    width: 100%;
+  }
+  .fx-docs-pre {
+    font-size: 11px;
+    padding: 8px 10px;
+  }
+  .fx-endpoint-row {
+    padding: 12px !important;
+  }
 }
 </style>

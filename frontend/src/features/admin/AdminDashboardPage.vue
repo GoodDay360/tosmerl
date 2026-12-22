@@ -36,6 +36,14 @@ const ui = useUiStore()
 
 const tab = ref<AdminTab>('users')
 
+const tabOptions = computed(() => [
+  { value: 'users', title: t('admin.users') },
+  { value: 'providers', title: t('admin.providers.title') },
+  { value: 'mappings', title: t('admin.mappings.title') },
+  { value: 'stats', title: t('admin.stats.title') },
+  { value: 'audit', title: t('admin.audit.title') },
+])
+
 const usersLoading = ref(false)
 const usersError = ref('')
 const users = ref<AdminUser[]>([])
@@ -55,6 +63,8 @@ const providerSaving = ref<string | null>(null)
 const mappingsLoading = ref(false)
 const mappingsError = ref('')
 const mappings = ref<Mapping[]>([])
+const mappingsVisible = ref(25)
+const visibleMappings = computed(() => mappings.value.slice(0, mappingsVisible.value))
 
 const statsLoading = ref(false)
 const statsError = ref('')
@@ -63,6 +73,8 @@ const stats = ref<AdminStats | null>(null)
 const auditLoading = ref(false)
 const auditError = ref('')
 const auditLogs = ref<AuditLog[]>([])
+const auditVisible = ref(25)
+const visibleAuditLogs = computed(() => auditLogs.value.slice(0, auditVisible.value))
 const auditAction = ref('')
 
 const confirmOpen = ref(false)
@@ -173,6 +185,7 @@ async function loadMappings(): Promise<void> {
   try {
     const response = await api.get<PagedResponse<Mapping>>('/admin/provider-mappings', { page: 1, limit: 100 })
     mappings.value = response.items ?? []
+    mappingsVisible.value = 25
   } catch (err) {
     mappingsError.value = translateError(t, err)
   } finally {
@@ -200,6 +213,7 @@ async function loadAudit(): Promise<void> {
     if (auditAction.value.trim()) query.action = auditAction.value.trim()
     const response = await api.get<PagedResponse<AuditLog>>('/admin/audit-logs', query)
     auditLogs.value = response.items ?? []
+    auditVisible.value = 25
   } catch (err) {
     auditError.value = translateError(t, err)
   } finally {
@@ -487,7 +501,7 @@ onMounted(async () => {
       {{ t('admin.user.lastAdminWarning') }}
     </v-alert>
 
-    <v-card class="fx-glass pa-2 pa-sm-3" elevation="0">
+    <v-card class="fx-glass pa-2 pa-sm-3 fx-tabs-desktop" elevation="0">
       <v-tabs v-model="tab" color="primary" show-arrows>
         <v-tab value="users">{{ t('admin.users') }}</v-tab>
         <v-tab value="providers">{{ t('admin.providers.title') }}</v-tab>
@@ -495,6 +509,17 @@ onMounted(async () => {
         <v-tab value="stats">{{ t('admin.stats.title') }}</v-tab>
         <v-tab value="audit">{{ t('admin.audit.title') }}</v-tab>
       </v-tabs>
+    </v-card>
+    <v-card class="fx-glass pa-2 fx-tabs-mobile" elevation="0">
+      <v-select
+        v-model="tab"
+        :items="tabOptions"
+        hide-details
+        density="compact"
+        variant="outlined"
+        rounded="pill"
+        :aria-label="t('admin.title')"
+      />
     </v-card>
 
     <section v-if="tab === 'users'" class="d-flex flex-column ga-4">
@@ -507,7 +532,7 @@ onMounted(async () => {
           class="fx-admin-search"
           @keyup.enter="loadUsers(true)"
         />
-        <div class="d-flex flex-wrap ga-2">
+        <div class="fx-admin-actions d-flex flex-wrap ga-2">
           <v-btn variant="tonal" rounded="pill" :prepend-icon="mdiRefresh" @click="loadUsers(true)">{{
             t('common.refresh')
           }}</v-btn>
@@ -520,78 +545,132 @@ onMounted(async () => {
       <StatePanel v-if="usersLoading" kind="loading" :body="t('app.loading')" />
       <StatePanel v-else-if="usersError" kind="error" :body="usersError" show-retry @retry="loadUsers(true)" />
       <StatePanel v-else-if="!users.length" kind="empty" :body="t('admin.user.noUsers')" />
-      <v-card v-else class="fx-glass overflow-x-auto" elevation="0">
-        <v-table class="bg-transparent">
-          <thead>
-            <tr>
-              <th>{{ t('admin.user.username') }}</th>
-              <th>{{ t('admin.user.role') }}</th>
-              <th>{{ t('common.status') }}</th>
-              <th>{{ t('apiAccess.title') }}</th>
-              <th>{{ t('admin.api.tokens') }}</th>
-              <th>{{ t('admin.user.lastLogin') }}</th>
-              <th>{{ t('common.actions') }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="user in users" :key="user.id">
-              <td class="font-weight-bold">{{ user.username }}</td>
-              <td>
-                <v-chip size="x-small" :color="user.role === 'admin' ? 'primary' : 'default'" variant="tonal">
-                  {{ user.role === 'admin' ? t('admin.user.roleAdmin') : t('admin.user.roleUser') }}
-                </v-chip>
-              </td>
-              <td>
-                <v-chip size="x-small" :color="user.disabled_at ? 'error' : 'success'" variant="tonal">
-                  {{ user.disabled_at ? t('admin.user.disabled') : t('common.active') }}
-                </v-chip>
-                <div class="text-caption text-medium-emphasis mt-1">
-                  {{ user.password_set === false ? t('admin.user.passwordNotSet') : t('admin.user.passwordSet') }}
-                </div>
-              </td>
-              <td>{{ user.api_access_enabled ? t('admin.user.apiAccessOn') : t('admin.user.apiAccessOff') }}</td>
-              <td>{{ user.active_tokens ?? 0 }}</td>
-              <td class="text-caption">
-                {{ user.last_login_at ? formatDateTime(user.last_login_at, prefs.locale) : '—' }}
-              </td>
-              <td>
-                <div class="d-flex flex-wrap ga-1">
-                  <v-btn
-                    size="small"
-                    variant="tonal"
-                    rounded="pill"
-                    :prepend-icon="mdiPencil"
-                    @click="openEditUser(user)"
-                  >
-                    {{ t('admin.user.edit') }}
-                  </v-btn>
-                  <v-btn
-                    size="small"
-                    variant="tonal"
-                    rounded="pill"
-                    :prepend-icon="mdiLockReset"
-                    @click="openResetPassword(user)"
-                  >
-                    {{ t('admin.user.resetPassword') }}
-                  </v-btn>
-                  <v-btn
-                    size="small"
-                    variant="tonal"
-                    color="error"
-                    rounded="pill"
-                    :prepend-icon="mdiDelete"
-                    :disabled="isLastAdmin(user)"
-                    :title="isLastAdmin(user) ? t('admin.user.lastAdminTooltip') : undefined"
-                    @click="deleteUser(user)"
-                  >
-                    {{ t('admin.user.delete') }}
-                  </v-btn>
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </v-table>
-      </v-card>
+      <template v-else>
+        <v-card class="fx-glass overflow-x-auto fx-desktop-table" elevation="0">
+          <v-table class="bg-transparent fx-admin-table fx-users-table">
+            <thead>
+              <tr>
+                <th>{{ t('admin.user.username') }}</th>
+                <th>{{ t('admin.user.role') }}</th>
+                <th>{{ t('common.status') }}</th>
+                <th>{{ t('apiAccess.title') }}</th>
+                <th>{{ t('admin.api.tokens') }}</th>
+                <th>{{ t('admin.user.lastLogin') }}</th>
+                <th>{{ t('common.actions') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="user in users" :key="user.id">
+                <td class="font-weight-bold">{{ user.username }}</td>
+                <td>
+                  <v-chip size="x-small" :color="user.role === 'admin' ? 'primary' : 'default'" variant="tonal">
+                    {{ user.role === 'admin' ? t('admin.user.roleAdmin') : t('admin.user.roleUser') }}
+                  </v-chip>
+                </td>
+                <td>
+                  <v-chip size="x-small" :color="user.disabled_at ? 'error' : 'success'" variant="tonal">
+                    {{ user.disabled_at ? t('admin.user.disabled') : t('common.active') }}
+                  </v-chip>
+                  <div class="text-caption text-medium-emphasis mt-1">
+                    {{ user.password_set === false ? t('admin.user.passwordNotSet') : t('admin.user.passwordSet') }}
+                  </div>
+                </td>
+                <td>{{ user.api_access_enabled ? t('admin.user.apiAccessOn') : t('admin.user.apiAccessOff') }}</td>
+                <td>{{ user.active_tokens ?? 0 }}</td>
+                <td class="text-caption">
+                  {{ user.last_login_at ? formatDateTime(user.last_login_at, prefs.locale) : '—' }}
+                </td>
+                <td>
+                  <div class="d-flex flex-wrap ga-1">
+                    <v-btn
+                      size="small"
+                      variant="tonal"
+                      rounded="pill"
+                      :prepend-icon="mdiPencil"
+                      @click="openEditUser(user)"
+                    >
+                      {{ t('admin.user.edit') }}
+                    </v-btn>
+                    <v-btn
+                      size="small"
+                      variant="tonal"
+                      rounded="pill"
+                      :prepend-icon="mdiLockReset"
+                      @click="openResetPassword(user)"
+                    >
+                      {{ t('admin.user.resetPassword') }}
+                    </v-btn>
+                    <v-btn
+                      size="small"
+                      variant="tonal"
+                      color="error"
+                      rounded="pill"
+                      :prepend-icon="mdiDelete"
+                      :disabled="isLastAdmin(user)"
+                      :title="isLastAdmin(user) ? t('admin.user.lastAdminTooltip') : undefined"
+                      @click="deleteUser(user)"
+                    >
+                      {{ t('admin.user.delete') }}
+                    </v-btn>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </v-table>
+        </v-card>
+        <div class="fx-mobile-list d-flex flex-column ga-3">
+          <div v-for="user in users" :key="`m-${user.id}`" class="fx-mobile-card fx-glass pa-4">
+            <div class="d-flex flex-wrap align-center ga-2">
+              <span class="font-weight-bold text-break">{{ user.username }}</span>
+              <v-chip size="x-small" :color="user.role === 'admin' ? 'primary' : 'default'" variant="tonal">
+                {{ user.role === 'admin' ? t('admin.user.roleAdmin') : t('admin.user.roleUser') }}
+              </v-chip>
+              <v-chip size="x-small" :color="user.disabled_at ? 'error' : 'success'" variant="tonal">
+                {{ user.disabled_at ? t('admin.user.disabled') : t('common.active') }}
+              </v-chip>
+            </div>
+            <div class="text-caption text-medium-emphasis mt-1">
+              {{ user.password_set === false ? t('admin.user.passwordNotSet') : t('admin.user.passwordSet') }}
+            </div>
+            <div class="fx-mobile-meta">
+              <div>
+                <span>{{ t('apiAccess.title') }}</span>
+                <strong>{{
+                  user.api_access_enabled ? t('admin.user.apiAccessOn') : t('admin.user.apiAccessOff')
+                }}</strong>
+              </div>
+              <div>
+                <span>{{ t('admin.api.tokens') }}</span>
+                <strong>{{ user.active_tokens ?? 0 }}</strong>
+              </div>
+              <div>
+                <span>{{ t('admin.user.lastLogin') }}</span>
+                <strong>{{ user.last_login_at ? formatDateTime(user.last_login_at, prefs.locale) : '—' }}</strong>
+              </div>
+            </div>
+            <div class="d-flex flex-wrap ga-2 mt-3">
+              <v-btn size="small" variant="tonal" rounded="pill" :prepend-icon="mdiPencil" @click="openEditUser(user)">
+                {{ t('admin.user.edit') }}
+              </v-btn>
+              <v-btn small variant="tonal" rounded="pill" :prepend-icon="mdiLockReset" @click="openResetPassword(user)">
+                {{ t('admin.user.resetPassword') }}
+              </v-btn>
+              <v-btn
+                size="small"
+                variant="tonal"
+                color="error"
+                rounded="pill"
+                :prepend-icon="mdiDelete"
+                :disabled="isLastAdmin(user)"
+                :title="isLastAdmin(user) ? t('admin.user.lastAdminTooltip') : undefined"
+                @click="deleteUser(user)"
+              >
+                {{ t('admin.user.delete') }}
+              </v-btn>
+            </div>
+          </div>
+        </div>
+      </template>
       <div v-if="usersHasMore && !usersLoading" class="d-flex justify-center">
         <v-btn variant="tonal" rounded="pill" :loading="usersLoadingMore" @click="loadUsers(false)">
           {{ usersLoadingMore ? t('common.loadingMore') : t('common.loadMore') }}
@@ -657,7 +736,7 @@ onMounted(async () => {
           </div>
           <div
             v-if="providerDrafts[provider.id]"
-            class="d-flex flex-column flex-md-row flex-wrap align-start ga-3 mt-3"
+            class="fx-provider-fields d-flex flex-column flex-md-row flex-wrap align-start ga-3 mt-3"
           >
             <v-text-field
               v-model.number="providerDrafts[provider.id].priority"
@@ -681,9 +760,10 @@ onMounted(async () => {
               :label="t('admin.providers.rightsSource')"
               density="compact"
               hide-details
-              class="flex-grow-1"
+              class="fx-rights-field flex-grow-1"
             />
             <v-btn
+              class="fx-provider-save"
               color="primary"
               rounded="pill"
               :loading="providerSaving === provider.id"
@@ -697,7 +777,7 @@ onMounted(async () => {
     </section>
 
     <section v-else-if="tab === 'mappings'" class="d-flex flex-column ga-4">
-      <div class="d-flex flex-wrap justify-space-between ga-2">
+      <div class="fx-admin-actions-row d-flex flex-wrap justify-space-between ga-2">
         <v-btn variant="tonal" rounded="pill" :prepend-icon="mdiRefresh" @click="loadMappings">{{
           t('common.refresh')
         }}</v-btn>
@@ -708,83 +788,157 @@ onMounted(async () => {
       <StatePanel v-if="mappingsLoading" kind="loading" :body="t('app.loading')" />
       <StatePanel v-else-if="mappingsError" kind="error" :body="mappingsError" show-retry @retry="loadMappings" />
       <StatePanel v-else-if="!mappings.length" kind="empty" :body="t('admin.mappings.noMappings')" />
-      <v-card v-else class="fx-glass overflow-x-auto" elevation="0">
-        <v-table class="bg-transparent">
-          <thead>
-            <tr>
-              <th>{{ t('admin.mappings.provider') }}</th>
-              <th>{{ t('admin.mappings.titleRef') }}</th>
-              <th>{{ t('common.type') }}</th>
-              <th>{{ t('admin.mappings.season') }}/{{ t('admin.mappings.episode') }}</th>
-              <th>{{ t('admin.mappings.videoId') }}</th>
-              <th>{{ t('admin.mappings.label') }}</th>
-              <th>{{ t('admin.mappings.rightsSource') }}</th>
-              <th>{{ t('common.status') }}</th>
-              <th>{{ t('common.actions') }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="mapping in mappings" :key="mapping.id">
-              <td>{{ mapping.provider_id }}</td>
-              <td>
-                <code>{{ mapping.title_ref }}</code>
-              </td>
-              <td>{{ mapping.type ? t(`type.${mapping.type}`) : '—' }}</td>
-              <td>{{ mapping.season ?? '—' }} / {{ mapping.episode ?? '—' }}</td>
-              <td class="text-caption">{{ mapping.video_id }}</td>
-              <td class="text-caption">
-                <div>{{ mapping.label || '—' }}</div>
-                <v-chip v-if="mapping.is_trailer" size="x-small" color="warning" variant="tonal" class="mt-1">
-                  {{ t('admin.mappings.trailer') }}
-                </v-chip>
-              </td>
-              <td class="text-caption">{{ mapping.rights_source }}</td>
-              <td>
-                <div class="d-flex flex-wrap ga-1">
-                  <v-chip size="x-small" :color="mapping.active ? 'success' : 'default'" variant="tonal">
-                    {{ mapping.active ? t('common.active') : t('common.inactive') }}
-                  </v-chip>
-                  <v-chip v-if="mapping.is_trailer" size="x-small" color="warning" variant="outlined">
+      <template v-else>
+        <v-card class="fx-glass overflow-x-auto fx-desktop-table" elevation="0">
+          <v-table class="bg-transparent fx-admin-table fx-mappings-table">
+            <thead>
+              <tr>
+                <th>{{ t('admin.mappings.provider') }}</th>
+                <th>{{ t('admin.mappings.titleRef') }}</th>
+                <th>{{ t('common.type') }}</th>
+                <th>{{ t('admin.mappings.season') }}/{{ t('admin.mappings.episode') }}</th>
+                <th>{{ t('admin.mappings.videoId') }}</th>
+                <th>{{ t('admin.mappings.label') }}</th>
+                <th>{{ t('admin.mappings.rightsSource') }}</th>
+                <th>{{ t('common.status') }}</th>
+                <th>{{ t('common.actions') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="mapping in visibleMappings" :key="mapping.id">
+                <td>{{ mapping.provider_id }}</td>
+                <td>
+                  <code>{{ mapping.title_ref }}</code>
+                </td>
+                <td>{{ mapping.type ? t(`type.${mapping.type}`) : '—' }}</td>
+                <td>{{ mapping.season ?? '—' }} / {{ mapping.episode ?? '—' }}</td>
+                <td class="text-caption">{{ mapping.video_id }}</td>
+                <td class="text-caption">
+                  <div>{{ mapping.label || '—' }}</div>
+                  <v-chip v-if="mapping.is_trailer" size="x-small" color="warning" variant="tonal" class="mt-1">
                     {{ t('admin.mappings.trailer') }}
                   </v-chip>
-                </div>
-              </td>
-              <td>
-                <div class="d-flex flex-wrap ga-1">
-                  <v-btn
-                    size="small"
-                    variant="tonal"
-                    rounded="pill"
-                    :prepend-icon="mdiPencil"
-                    @click="openEditMapping(mapping)"
-                  >
-                    {{ t('admin.mappings.edit') }}
-                  </v-btn>
-                  <v-btn
-                    size="small"
-                    variant="tonal"
-                    rounded="pill"
-                    :loading="mappingActiveBusy === mapping.id"
-                    @click="toggleMappingActive(mapping)"
-                  >
-                    {{ mapping.active ? t('admin.mappings.deactivate') : t('admin.mappings.activate') }}
-                  </v-btn>
-                  <v-btn
-                    size="small"
-                    variant="tonal"
-                    color="error"
-                    rounded="pill"
-                    :prepend-icon="mdiDelete"
-                    @click="deleteMapping(mapping)"
-                  >
-                    {{ t('common.delete') }}
-                  </v-btn>
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </v-table>
-      </v-card>
+                </td>
+                <td class="text-caption">{{ mapping.rights_source }}</td>
+                <td>
+                  <div class="d-flex flex-wrap ga-1">
+                    <v-chip size="x-small" :color="mapping.active ? 'success' : 'default'" variant="tonal">
+                      {{ mapping.active ? t('common.active') : t('common.inactive') }}
+                    </v-chip>
+                    <v-chip v-if="mapping.is_trailer" size="x-small" color="warning" variant="outlined">
+                      {{ t('admin.mappings.trailer') }}
+                    </v-chip>
+                  </div>
+                </td>
+                <td>
+                  <div class="d-flex flex-wrap ga-1">
+                    <v-btn
+                      size="small"
+                      variant="tonal"
+                      rounded="pill"
+                      :prepend-icon="mdiPencil"
+                      @click="openEditMapping(mapping)"
+                    >
+                      {{ t('admin.mappings.edit') }}
+                    </v-btn>
+                    <v-btn
+                      size="small"
+                      variant="tonal"
+                      rounded="pill"
+                      :loading="mappingActiveBusy === mapping.id"
+                      @click="toggleMappingActive(mapping)"
+                    >
+                      {{ mapping.active ? t('admin.mappings.deactivate') : t('admin.mappings.activate') }}
+                    </v-btn>
+                    <v-btn
+                      size="small"
+                      variant="tonal"
+                      color="error"
+                      rounded="pill"
+                      :prepend-icon="mdiDelete"
+                      @click="deleteMapping(mapping)"
+                    >
+                      {{ t('common.delete') }}
+                    </v-btn>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </v-table>
+        </v-card>
+        <div class="fx-mobile-list d-flex flex-column ga-3">
+          <div v-for="mapping in visibleMappings" :key="`m-${mapping.id}`" class="fx-mobile-card fx-glass pa-4">
+            <div class="d-flex flex-wrap align-center ga-2">
+              <span class="font-weight-bold">{{ mapping.provider_id }}</span>
+              <v-chip size="x-small" :color="mapping.active ? 'success' : 'default'" variant="tonal">
+                {{ mapping.active ? t('common.active') : t('common.inactive') }}
+              </v-chip>
+              <v-chip v-if="mapping.is_trailer" size="x-small" color="warning" variant="outlined">
+                {{ t('admin.mappings.trailer') }}
+              </v-chip>
+            </div>
+            <div class="fx-mobile-meta">
+              <div>
+                <span>{{ t('admin.mappings.titleRef') }}</span>
+                <strong class="text-break">{{ mapping.title_ref }}</strong>
+              </div>
+              <div>
+                <span>{{ t('common.type') }}</span>
+                <strong>{{ mapping.type ? t(`type.${mapping.type}`) : '—' }}</strong>
+              </div>
+              <div v-if="mapping.type && mapping.type !== 'movie'">
+                <span>{{ t('admin.mappings.season') }}/{{ t('admin.mappings.episode') }}</span>
+                <strong>{{ mapping.season ?? '—' }} / {{ mapping.episode ?? '—' }}</strong>
+              </div>
+              <div>
+                <span>{{ t('admin.mappings.videoId') }}</span>
+                <strong class="text-break">{{ mapping.video_id }}</strong>
+              </div>
+              <div v-if="mapping.label">
+                <span>{{ t('admin.mappings.label') }}</span>
+                <strong>{{ mapping.label }}</strong>
+              </div>
+              <div>
+                <span>{{ t('admin.mappings.rightsSource') }}</span>
+                <strong>{{ mapping.rights_source }}</strong>
+              </div>
+            </div>
+            <div class="d-flex flex-wrap ga-2 mt-3">
+              <v-btn
+                size="small"
+                variant="tonal"
+                rounded="pill"
+                :prepend-icon="mdiPencil"
+                @click="openEditMapping(mapping)"
+              >
+                {{ t('admin.mappings.edit') }}
+              </v-btn>
+              <v-btn
+                size="small"
+                variant="tonal"
+                rounded="pill"
+                :loading="mappingActiveBusy === mapping.id"
+                @click="toggleMappingActive(mapping)"
+              >
+                {{ mapping.active ? t('admin.mappings.deactivate') : t('admin.mappings.activate') }}
+              </v-btn>
+              <v-btn
+                size="small"
+                variant="tonal"
+                color="error"
+                rounded="pill"
+                :prepend-icon="mdiDelete"
+                @click="deleteMapping(mapping)"
+              >
+                {{ t('common.delete') }}
+              </v-btn>
+            </div>
+          </div>
+        </div>
+      </template>
+      <div v-if="mappings.length > mappingsVisible" class="d-flex justify-center">
+        <v-btn variant="tonal" rounded="pill" @click="mappingsVisible += 25">{{ t('common.loadMore') }}</v-btn>
+      </div>
     </section>
 
     <section v-else-if="tab === 'stats'" class="d-flex flex-column ga-4">
@@ -799,7 +953,7 @@ onMounted(async () => {
     </section>
 
     <section v-else-if="tab === 'audit'" class="d-flex flex-column ga-4">
-      <div class="d-flex flex-wrap align-center ga-2">
+      <div class="fx-admin-filter-row d-flex flex-wrap align-center ga-2">
         <v-text-field
           v-model="auditAction"
           :label="t('admin.audit.filterAction')"
@@ -816,30 +970,57 @@ onMounted(async () => {
       <StatePanel v-if="auditLoading" kind="loading" :body="t('app.loading')" />
       <StatePanel v-else-if="auditError" kind="error" :body="auditError" show-retry @retry="loadAudit" />
       <StatePanel v-else-if="!auditLogs.length" kind="empty" :body="t('admin.audit.noLogs')" />
-      <v-card v-else class="fx-glass overflow-x-auto" elevation="0">
-        <v-table class="bg-transparent">
-          <thead>
-            <tr>
-              <th>{{ t('admin.audit.when') }}</th>
-              <th>{{ t('admin.audit.action') }}</th>
-              <th>{{ t('admin.audit.actor') }}</th>
-              <th>{{ t('admin.audit.target') }}</th>
-              <th>{{ t('common.type') }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="log in auditLogs" :key="log.id">
-              <td class="text-caption">{{ formatDateTime(log.created_at, prefs.locale) }}</td>
-              <td>
-                <code>{{ log.action }}</code>
-              </td>
-              <td class="text-caption">{{ log.actor_label ?? log.actor_type ?? '—' }}</td>
-              <td class="text-caption">{{ log.target_label ?? log.target_id ?? '—' }}</td>
-              <td class="text-caption">{{ log.target_type ?? '—' }}</td>
-            </tr>
-          </tbody>
-        </v-table>
-      </v-card>
+      <template v-else>
+        <v-card class="fx-glass overflow-x-auto fx-desktop-table" elevation="0">
+          <v-table class="bg-transparent fx-admin-table fx-audit-table">
+            <thead>
+              <tr>
+                <th>{{ t('admin.audit.when') }}</th>
+                <th>{{ t('admin.audit.action') }}</th>
+                <th>{{ t('admin.audit.actor') }}</th>
+                <th>{{ t('admin.audit.target') }}</th>
+                <th>{{ t('common.type') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="log in visibleAuditLogs" :key="log.id">
+                <td class="text-caption">{{ formatDateTime(log.created_at, prefs.locale) }}</td>
+                <td>
+                  <code>{{ log.action }}</code>
+                </td>
+                <td class="text-caption">{{ log.actor_label ?? log.actor_type ?? '—' }}</td>
+                <td class="text-caption">{{ log.target_label ?? log.target_id ?? '—' }}</td>
+                <td class="text-caption">{{ log.target_type ?? '—' }}</td>
+              </tr>
+            </tbody>
+          </v-table>
+        </v-card>
+        <div class="fx-mobile-list d-flex flex-column ga-3">
+          <div v-for="log in visibleAuditLogs" :key="`m-${log.id}`" class="fx-mobile-card fx-glass pa-4">
+            <div class="d-flex flex-wrap align-center justify-space-between ga-2">
+              <code class="fx-audit-action">{{ log.action }}</code>
+              <span class="text-caption text-medium-emphasis">{{ formatDateTime(log.created_at, prefs.locale) }}</span>
+            </div>
+            <div class="fx-mobile-meta">
+              <div>
+                <span>{{ t('admin.audit.actor') }}</span>
+                <strong class="text-break">{{ log.actor_label ?? log.actor_type ?? '—' }}</strong>
+              </div>
+              <div>
+                <span>{{ t('admin.audit.target') }}</span>
+                <strong class="text-break">{{ log.target_label ?? log.target_id ?? '—' }}</strong>
+              </div>
+              <div>
+                <span>{{ t('common.type') }}</span>
+                <strong>{{ log.target_type ?? '—' }}</strong>
+              </div>
+            </div>
+          </div>
+        </div>
+      </template>
+      <div v-if="auditLogs.length > auditVisible" class="d-flex justify-center">
+        <v-btn variant="tonal" rounded="pill" @click="auditVisible += 25">{{ t('common.loadMore') }}</v-btn>
+      </div>
     </section>
 
     <v-dialog v-model="userDialogOpen" max-width="520">
@@ -1000,5 +1181,97 @@ onMounted(async () => {
 code {
   font-size: 0.8rem;
   color: rgb(var(--v-theme-subtext0));
+}
+.fx-tabs-mobile {
+  display: none;
+}
+.fx-mobile-list {
+  display: none;
+}
+.fx-mobile-card {
+  border-radius: 14px;
+  min-width: 0;
+}
+.fx-mobile-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+  font-size: 0.78rem;
+}
+.fx-mobile-meta > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.fx-mobile-meta span {
+  color: rgb(var(--v-theme-subtext0));
+  flex: 0 0 auto;
+}
+.fx-mobile-meta strong {
+  font-weight: 600;
+  color: rgb(var(--v-theme-text));
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fx-audit-action {
+  font-size: 0.78rem;
+  color: rgb(var(--v-theme-primary));
+  overflow-wrap: anywhere;
+}
+.fx-users-table :deep(table) {
+  min-width: 760px;
+}
+.fx-mappings-table :deep(table) {
+  min-width: 1040px;
+}
+.fx-audit-table :deep(table) {
+  min-width: 680px;
+}
+@media (max-width: 599px) {
+  .fx-tabs-desktop {
+    display: none !important;
+  }
+  .fx-tabs-mobile {
+    display: block;
+  }
+  .fx-desktop-table {
+    display: none !important;
+  }
+  .fx-mobile-list {
+    display: flex;
+  }
+  .fx-admin-search {
+    flex: 1 1 100%;
+    min-width: 0;
+    max-width: none;
+    width: 100%;
+  }
+  .fx-admin-actions,
+  .fx-admin-actions-row,
+  .fx-admin-filter-row {
+    width: 100%;
+  }
+  .fx-admin-actions .v-btn,
+  .fx-admin-actions-row .v-btn,
+  .fx-admin-filter-row .v-btn {
+    flex: 1 1 0;
+  }
+  .fx-provider-fields {
+    align-items: stretch !important;
+  }
+  .fx-priority-field,
+  .fx-base-url-field,
+  .fx-rights-field {
+    flex: 0 0 auto !important;
+    width: 100% !important;
+    max-width: none !important;
+    min-width: 0 !important;
+  }
+  .fx-provider-save {
+    width: 100%;
+  }
 }
 </style>

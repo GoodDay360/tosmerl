@@ -494,7 +494,7 @@ onMounted(() => void load())
 
       <div v-if="isSeries" class="fx-wrap pt-7 d-flex flex-column ga-7">
         <section ref="episodesSection" data-aos="animate__fadeInUp" data-aos-delay="50">
-          <div class="d-flex flex-wrap align-center justify-space-between ga-3 mb-4">
+          <div class="fx-episodes-head d-flex flex-wrap align-center justify-space-between ga-3 mb-4">
             <h2 class="text-h6 text-sm-h5">{{ t('title.episodes') }}</h2>
             <v-autocomplete
               :model-value="selectedSeason"
@@ -529,15 +529,15 @@ onMounted(() => void load())
               v-ripple
               @click="watchEpisode(episode)"
             >
-              <div class="d-flex align-center ga-3">
+              <div class="fx-episode-row-inner d-flex align-center ga-3">
                 <div
                   class="fx-episode-thumb flex-shrink-0 rounded-lg overflow-hidden d-flex align-center justify-center"
                 >
                   <v-img v-if="episode.still_url" :src="episode.still_url" :alt="episode.title" cover />
                   <v-icon v-else :icon="mdiFilmstrip" size="22" class="text-medium-emphasis" />
                 </div>
-                <div class="min-w-0 flex-grow-1">
-                  <div class="d-flex flex-wrap align-center ga-2">
+                <div class="fx-episode-copy min-w-0 flex-grow-1">
+                  <div class="fx-episode-meta d-flex flex-wrap align-center ga-2">
                     <v-chip size="x-small" color="primary" variant="tonal">{{
                       t('title.episode', { episode: episode.episode })
                     }}</v-chip>
@@ -550,12 +550,16 @@ onMounted(() => void load())
                       {{ t('title.runtime', { minutes: String(episode.runtime) }) }}
                     </span>
                   </div>
-                  <div class="font-weight-bold text-truncate mt-1">{{ episode.title }}</div>
-                  <div v-if="episode.overview" class="text-caption text-medium-emphasis text-truncate mt-1">
+                  <div class="fx-episode-title font-weight-bold text-truncate mt-1">{{ episode.title }}</div>
+                  <div
+                    v-if="episode.overview"
+                    class="fx-episode-overview text-caption text-medium-emphasis text-truncate mt-1"
+                  >
                     {{ plainText(episode.overview) }}
                   </div>
                 </div>
                 <v-btn
+                  class="fx-episode-play"
                   color="primary"
                   variant="tonal"
                   rounded="pill"
@@ -600,7 +604,7 @@ onMounted(() => void load())
 <style scoped>
 .fx-title-hero {
   isolation: isolate;
-  min-height: clamp(560px, 84vh, 820px);
+  min-height: clamp(480px, 68vh, 700px);
   display: flex;
   align-items: flex-start;
 }
@@ -748,7 +752,10 @@ html[lang='km'] .fx-detail-overview {
 }
 @media (max-width: 599px) {
   .fx-title-hero {
-    min-height: clamp(560px, 92svh, 760px);
+    min-height: 0;
+  }
+  .fx-title-page--movie .fx-title-hero {
+    min-height: clamp(460px, calc(100svh - 168px), 760px);
   }
   .fx-title-hero-art {
     background-position: center 22%;
@@ -770,14 +777,78 @@ html[lang='km'] .fx-detail-overview {
       );
   }
   .fx-title-hero-content {
-    padding-top: 92px;
+    padding-top: 34px;
+    padding-bottom: 26px;
+  }
+  .fx-detail-title {
+    font-size: clamp(1.85rem, 9vw, 2.4rem);
+    margin-bottom: 8px;
+  }
+  .fx-detail-overview {
+    font-size: 0.88rem;
+    line-height: 1.55;
+  }
+  .fx-meta-line {
+    font-size: 0.84rem;
+    line-height: 1.45;
+    margin-bottom: 10px;
+  }
+  .fx-detail-icon-row {
+    margin-top: 8px !important;
+    margin-bottom: 8px !important;
+  }
+  .fx-episode-row {
+    padding: 8px !important;
+  }
+  .fx-episode-row-inner {
+    gap: 10px !important;
   }
   .fx-episode-thumb {
-    width: 112px;
+    width: 84px;
+    border-radius: 8px;
+  }
+  .fx-episode-copy {
+    flex: 1 1 0;
+  }
+  .fx-episode-meta {
+    gap: 4px 6px !important;
+  }
+  .fx-episode-meta .text-caption {
+    font-size: 11px;
+  }
+  .fx-episode-title {
+    font-size: 0.9rem;
+    line-height: 1.3;
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .fx-episode-overview {
+    font-size: 0.75rem;
+    line-height: 1.45;
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .fx-episode-play.v-btn {
+    width: 34px !important;
+    height: 34px !important;
   }
   .fx-season-select {
-    flex-basis: 152px;
-    width: 152px;
+    flex: 0 0 140px;
+    width: 140px;
+  }
+}
+@media (max-width: 359px) {
+  .fx-episode-play.v-btn {
+    display: none;
+  }
+  .fx-episode-thumb {
+    width: 80px;
   }
 }
 </style>

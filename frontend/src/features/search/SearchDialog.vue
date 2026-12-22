@@ -183,13 +183,9 @@ onBeforeUnmount(() => {
         <div v-else-if="loading" class="pa-6 d-flex justify-center">
           <v-progress-circular indeterminate color="primary" />
         </div>
-        <div v-else-if="error" class="pa-4">
-          <v-alert type="error" variant="tonal">
-            {{ error }}
-            <template #append>
-              <v-btn size="small" variant="text" @click="retry">{{ t('common.retry') }}</v-btn>
-            </template>
-          </v-alert>
+        <div v-else-if="error" class="pa-4 d-flex flex-column align-stretch ga-2">
+          <v-alert type="error" variant="tonal" density="compact" class="fx-search-error">{{ error }}</v-alert>
+          <v-btn size="small" variant="tonal" rounded="pill" block @click="retry">{{ t('common.retry') }}</v-btn>
         </div>
         <div v-else-if="searched && !results.length" class="pa-6 text-center text-body-2 text-medium-emphasis">
           {{ t('search.empty', { query: query.trim() }) }}
@@ -251,5 +247,9 @@ onBeforeUnmount(() => {
 }
 .border-t {
   border-top: 1px solid rgba(var(--v-theme-overlay0), 0.2);
+}
+.fx-search-error :deep(.v-alert__content) {
+  overflow-wrap: anywhere;
+  line-height: 1.45;
 }
 </style>

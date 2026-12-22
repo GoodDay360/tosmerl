@@ -264,6 +264,11 @@ html.aos-ready [data-aos].animate__animated {
   justify-content: space-between;
   gap: 14px;
   font-weight: 700;
+  min-width: 0;
+}
+.fx-pill-cta.v-btn .v-btn__content > span:not(.fx-cta-progress) {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .fx-cta-progress {
   display: inline-block;
@@ -304,12 +309,38 @@ html.aos-ready [data-aos].animate__animated {
   opacity: 1;
   background: rgba(var(--v-theme-text), 0.1) !important;
 }
+.v-overlay.v-dialog .v-overlay__content > .v-card {
+  max-height: calc(100dvh - 48px);
+  overflow-y: auto;
+}
 @media (max-width: 599px) {
+  .v-overlay.v-dialog .v-overlay__content {
+    margin: 12px !important;
+    width: calc(100vw - 24px) !important;
+    max-width: calc(100vw - 24px) !important;
+  }
+  .v-overlay.v-dialog .v-overlay__content > .v-card {
+    max-height: calc(100dvh - 24px);
+  }
+  .v-overlay.v-dialog .v-card.pa-5 {
+    padding: 16px !important;
+  }
   .fx-cta-responsive.v-btn {
     width: 100%;
   }
   .fx-cta-responsive.v-btn .v-btn__content {
     justify-content: space-between;
+  }
+  .fx-pill-cta.v-btn {
+    min-height: 48px;
+    min-width: 0;
+    padding-inline: 18px;
+  }
+  .fx-pill-cta.v-btn .v-btn__content {
+    gap: 10px;
+  }
+  .fx-cta-progress {
+    width: 48px;
   }
 }
 .fx-hero-icon-btn.v-btn {

@@ -152,6 +152,9 @@ function accentSwatchStyle(accent: AccentKey): Record<string, string> {
 
 <style scoped>
 .fx-theme-menu {
+  width: min(316px, calc(100vw - 24px)) !important;
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
   border-radius: 16px;
 }
 .fx-theme-section-label {

@@ -104,14 +104,16 @@ onMounted(() => void load())
 
 <template>
   <div class="fx-wrap py-6 d-flex flex-column ga-5">
-    <div class="d-flex flex-wrap align-center justify-space-between ga-3">
-      <div class="d-flex align-center ga-3">
+    <div class="fx-page-header d-flex flex-wrap align-start justify-space-between ga-3">
+      <div class="fx-page-heading d-flex align-start ga-2">
         <v-btn variant="text" :icon="mdiArrowLeft" to="/admin" :aria-label="t('admin.backToAdmin')" />
-        <div>
+        <div class="min-w-0">
           <h1 class="text-h5 text-sm-h4 font-weight-bold">{{ t('admin.simkl.title') }}</h1>
         </div>
       </div>
-      <v-btn variant="tonal" rounded="pill" :prepend-icon="mdiRefresh" @click="load">{{ t('common.refresh') }}</v-btn>
+      <v-btn class="fx-page-action" variant="tonal" rounded="pill" :prepend-icon="mdiRefresh" @click="load">{{
+        t('common.refresh')
+      }}</v-btn>
     </div>
 
     <StatePanel v-if="loading" kind="loading" :body="t('admin.simkl.loading')" />
@@ -135,9 +137,9 @@ onMounted(() => void load())
         </span>
       </div>
 
-      <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
-        <v-card v-for="card in cacheCards" :key="card.label" class="fx-glass rounded-xl pa-4" elevation="0">
-          <div class="text-caption text-medium-emphasis">{{ card.label }}</div>
+      <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
+        <v-card v-for="card in cacheCards" :key="card.label" class="fx-glass rounded-xl pa-3 pa-sm-4" elevation="0">
+          <div class="fx-stat-label text-caption text-medium-emphasis">{{ card.label }}</div>
           <div class="text-h6 font-weight-bold mt-2">{{ card.value }}</div>
         </v-card>
       </div>
@@ -145,7 +147,7 @@ onMounted(() => void load())
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <v-card class="fx-glass rounded-xl pa-4 pa-sm-5" elevation="0">
           <h2 class="text-subtitle-1 font-weight-bold mb-3">{{ t('admin.simkl.refreshTitle') }}</h2>
-          <div class="d-flex flex-column flex-sm-row ga-3 align-start">
+          <div class="fx-simkl-form d-flex flex-column flex-sm-row ga-3 align-start">
             <v-select
               v-model="refreshType"
               :label="t('admin.simkl.refreshType')"
@@ -164,10 +166,12 @@ onMounted(() => void load())
               :error-messages="refreshError"
               density="compact"
               inputmode="numeric"
+              class="fx-simkl-id"
               @update:model-value="refreshError = ''"
               @keyup.enter="refreshTitle"
             />
             <v-btn
+              class="fx-simkl-refresh-btn"
               color="primary"
               rounded="pill"
               :loading="refreshBusy"
@@ -237,5 +241,40 @@ onMounted(() => void load())
 .fx-simkl-type {
   min-width: 130px;
   max-width: 160px;
+}
+.fx-page-heading {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.fx-page-heading .v-btn {
+  flex: 0 0 auto;
+}
+@media (max-width: 599px) {
+  .fx-page-header {
+    align-items: stretch !important;
+  }
+  .fx-page-heading {
+    flex: 1 1 100%;
+  }
+  .fx-page-action {
+    width: 100%;
+  }
+  .fx-stat-label {
+    font-size: 11px;
+    line-height: 1.3;
+  }
+  .fx-simkl-form {
+    align-items: stretch !important;
+  }
+  .fx-simkl-type,
+  .fx-simkl-id {
+    flex: 0 0 auto;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+  }
+  .fx-simkl-refresh-btn {
+    width: 100%;
+  }
 }
 </style>

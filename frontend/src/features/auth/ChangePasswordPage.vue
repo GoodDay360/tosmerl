@@ -127,6 +127,7 @@ async function logout(): Promise<void> {
   position: relative;
   isolation: isolate;
   overflow: hidden;
+  padding-bottom: 56px;
 }
 .fx-password-card {
   max-width: 480px;

@@ -313,7 +313,8 @@ onBeforeUnmount(() => window.removeEventListener('scroll', onScroll))
   }
 }
 .fx-mobile-menu {
-  max-height: min(82vh, 640px);
+  width: min(300px, calc(100vw - 24px)) !important;
+  max-height: min(78dvh, 640px);
   overflow-y: auto;
   border-radius: 16px;
 }
@@ -376,7 +377,12 @@ onBeforeUnmount(() => window.removeEventListener('scroll', onScroll))
 }
 @media (max-width: 959px) {
   main {
-    padding-bottom: 96px;
+    padding-bottom: 160px;
+  }
+}
+@media (min-width: 960px) {
+  main {
+    padding-bottom: 64px;
   }
 }
 </style>

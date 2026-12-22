@@ -224,6 +224,7 @@ void prefs
         rounded="pill"
         color="primary"
         variant="outlined"
+        class="fx-browse-toggle"
       >
         <v-btn :value="'browse'" size="small">{{ t(browseBaseKey) }}</v-btn>
         <v-btn :value="'airing'" size="small">{{ t('catalog.airing') }}</v-btn>
@@ -231,8 +232,8 @@ void prefs
     </div>
 
     <v-card class="fx-glass pa-3 pa-sm-4" elevation="0">
-      <div class="d-flex flex-wrap align-center ga-3">
-        <v-icon :icon="mdiFilterVariant" class="text-medium-emphasis" />
+      <div class="fx-filter-bar d-flex flex-wrap align-center ga-3">
+        <v-icon :icon="mdiFilterVariant" class="fx-filter-icon text-medium-emphasis" />
         <template v-if="mode === 'browse' || type === 'movie'">
           <v-select
             v-model="genre"
@@ -273,6 +274,7 @@ void prefs
             :color="airingDate === 'today' ? 'primary' : undefined"
             size="small"
             rounded="pill"
+            class="fx-airing-day"
             @click="airingDate = 'today'"
           >
             {{ t('catalog.airingToday') }}
@@ -282,6 +284,7 @@ void prefs
             :color="airingDate === 'tomorrow' ? 'primary' : undefined"
             size="small"
             rounded="pill"
+            class="fx-airing-day"
             @click="airingDate = 'tomorrow'"
           >
             {{ t('catalog.airingTomorrow') }}
@@ -300,12 +303,16 @@ void prefs
           />
         </template>
         <v-btn
-          variant="text"
+          variant="tonal"
           size="small"
-          :icon="mdiRefresh"
+          rounded="pill"
+          class="fx-filter-refresh"
+          :prepend-icon="mdiRefresh"
           :aria-label="t('common.refresh')"
           @click="load(1, false)"
-        />
+        >
+          {{ t('common.refresh') }}
+        </v-btn>
       </div>
     </v-card>
 
@@ -314,7 +321,7 @@ void prefs
     <StatePanel v-if="loading" kind="loading" :body="t('app.loading')">
       <template #loading>
         <div
-          class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-x-3 gap-y-6 sm:gap-x-4 w-full mt-4"
+          class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-x-3 gap-y-5 sm:gap-x-4 sm:gap-y-6 w-full mt-4"
         >
           <TitleCardSkeleton v-for="i in 12" :key="i" />
         </div>
@@ -324,7 +331,7 @@ void prefs
     <StatePanel v-else-if="!items.length" kind="empty" :body="t('catalog.empty')" />
     <template v-else>
       <div
-        class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-x-3 gap-y-6 sm:gap-x-4"
+        class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-x-3 gap-y-5 sm:gap-x-4 sm:gap-y-6"
       >
         <TitleCard
           v-for="(item, index) in items"
@@ -335,7 +342,7 @@ void prefs
       </div>
       <div
         v-if="loadingMore"
-        class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-x-3 gap-y-6 sm:gap-x-4"
+        class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-x-3 gap-y-5 sm:gap-x-4 sm:gap-y-6"
         aria-hidden="true"
       >
         <TitleCardSkeleton v-for="i in 6" :key="`more-${i}`" />
@@ -353,8 +360,43 @@ void prefs
 
 <style scoped>
 .fx-filter-select {
-  min-width: 150px;
-  max-width: 220px;
-  flex: 1 1 150px;
+  min-width: 190px;
+  max-width: 230px;
+  flex: 1 1 190px;
+}
+@media (max-width: 959px) {
+  .fx-filter-icon {
+    display: none;
+  }
+}
+@media (max-width: 599px) {
+  .fx-browse-head {
+    align-items: stretch !important;
+  }
+  .fx-browse-toggle {
+    width: 100%;
+  }
+  .fx-browse-toggle .v-btn {
+    flex: 1 1 0;
+  }
+  .fx-filter-bar {
+    align-items: stretch !important;
+    gap: 10px !important;
+  }
+  .fx-filter-icon {
+    display: none;
+  }
+  .fx-filter-select {
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+  }
+  .fx-airing-day {
+    flex: 1 1 0;
+  }
+  .fx-filter-refresh {
+    width: 100%;
+  }
 }
 </style>

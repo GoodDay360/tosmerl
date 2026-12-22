@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { mdiArrowLeft, mdiDelete, mdiEye, mdiRefresh, mdiShieldAccount } from '@mdi/js'
+import { mdiArrowLeft, mdiDelete, mdiEye, mdiRefresh } from '@mdi/js'
 import { useTypedI18n } from '@/i18n'
 import { api } from '@/lib/http'
 import { translateError } from '@/lib/errors'
@@ -145,15 +145,15 @@ onMounted(() => void load(true))
 
 <template>
   <div class="fx-wrap py-6 d-flex flex-column ga-5">
-    <div class="d-flex flex-wrap align-center justify-space-between ga-3">
-      <div class="d-flex align-center ga-3">
+    <div class="fx-page-header d-flex flex-wrap align-start justify-space-between ga-3">
+      <div class="fx-page-heading d-flex align-start ga-2">
         <v-btn variant="text" :icon="mdiArrowLeft" to="/admin" :aria-label="t('admin.backToAdmin')" />
-        <div>
+        <div class="min-w-0">
           <h1 class="text-h5 text-sm-h4 font-weight-bold">{{ t('admin.api.title') }}</h1>
           <p class="text-body-2 text-medium-emphasis mt-1">{{ t('admin.api.intro') }}</p>
         </div>
       </div>
-      <v-btn variant="tonal" rounded="pill" :prepend-icon="mdiRefresh" @click="load(true)">{{
+      <v-btn class="fx-page-action" variant="tonal" rounded="pill" :prepend-icon="mdiRefresh" @click="load(true)">{{
         t('common.refresh')
       }}</v-btn>
     </div>
@@ -167,53 +167,99 @@ onMounted(() => void load(true))
         class="fx-admin-search"
         @keyup.enter="load(true)"
       />
-      <v-chip variant="tonal" :prepend-icon="mdiShieldAccount">{{ t('admin.api.intro') }}</v-chip>
     </div>
 
     <StatePanel v-if="loading" kind="loading" :body="t('app.loading')" />
     <StatePanel v-else-if="error" kind="error" :body="error" show-retry @retry="load(true)" />
     <StatePanel v-else-if="!items.length" kind="empty" :body="t('admin.api.noUsers')" />
-    <v-card v-else class="fx-glass overflow-x-auto" elevation="0">
-      <v-table class="bg-transparent">
-        <thead>
-          <tr>
-            <th>{{ t('admin.api.user') }}</th>
-            <th>{{ t('admin.api.access') }}</th>
-            <th>{{ t('admin.api.activeTokens') }}</th>
-            <th>{{ t('admin.api.totalRequests') }}</th>
-            <th>{{ t('admin.api.lastUsed') }}</th>
-            <th>{{ t('common.actions') }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="item in items" :key="item.user_id">
-            <td class="font-weight-bold">{{ item.username }}</td>
-            <td>
-              <v-switch
-                :model-value="item.api_access_enabled"
-                :loading="toggling === item.user_id"
-                :aria-label="t('admin.api.toggleLabel', { username: item.username })"
-                :label="item.api_access_enabled ? t('common.enabled') : t('common.disabled')"
-                color="primary"
-                hide-details
-                inset
-                @update:model-value="toggleAccess(item)"
-              />
-            </td>
-            <td>{{ item.active_tokens }}</td>
-            <td>{{ item.total_requests }}</td>
-            <td class="text-caption">
-              {{ item.last_used_at ? formatDateTime(item.last_used_at, prefs.locale) : t('apiAccess.never') }}
-            </td>
-            <td>
-              <v-btn size="small" variant="tonal" rounded="pill" :prepend-icon="mdiEye" @click="openTokens(item)">
-                {{ t('admin.api.viewTokens') }}
-              </v-btn>
-            </td>
-          </tr>
-        </tbody>
-      </v-table>
-    </v-card>
+    <template v-else>
+      <v-card class="fx-glass overflow-x-auto fx-desktop-table" elevation="0">
+        <v-table class="bg-transparent fx-admin-table">
+          <thead>
+            <tr>
+              <th>{{ t('admin.api.user') }}</th>
+              <th>{{ t('admin.api.access') }}</th>
+              <th>{{ t('admin.api.activeTokens') }}</th>
+              <th>{{ t('admin.api.totalRequests') }}</th>
+              <th>{{ t('admin.api.lastUsed') }}</th>
+              <th>{{ t('common.actions') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="item in items" :key="item.user_id">
+              <td class="font-weight-bold">{{ item.username }}</td>
+              <td>
+                <v-switch
+                  :model-value="item.api_access_enabled"
+                  :loading="toggling === item.user_id"
+                  :aria-label="t('admin.api.toggleLabel', { username: item.username })"
+                  :label="item.api_access_enabled ? t('common.enabled') : t('common.disabled')"
+                  color="primary"
+                  hide-details
+                  inset
+                  @update:model-value="toggleAccess(item)"
+                />
+              </td>
+              <td>{{ item.active_tokens }}</td>
+              <td>{{ item.total_requests }}</td>
+              <td class="text-caption">
+                {{ item.last_used_at ? formatDateTime(item.last_used_at, prefs.locale) : t('apiAccess.never') }}
+              </td>
+              <td>
+                <v-btn size="small" variant="tonal" rounded="pill" :prepend-icon="mdiEye" @click="openTokens(item)">
+                  {{ t('admin.api.viewTokens') }}
+                </v-btn>
+              </td>
+            </tr>
+          </tbody>
+        </v-table>
+      </v-card>
+      <div class="fx-mobile-list d-flex flex-column ga-3">
+        <div v-for="item in items" :key="`m-${item.user_id}`" class="fx-mobile-card fx-glass pa-4">
+          <div class="d-flex flex-wrap align-center justify-space-between ga-2">
+            <span class="font-weight-bold text-break">{{ item.username }}</span>
+            <v-switch
+              :model-value="item.api_access_enabled"
+              :loading="toggling === item.user_id"
+              :aria-label="t('admin.api.toggleLabel', { username: item.username })"
+              :label="item.api_access_enabled ? t('common.enabled') : t('common.disabled')"
+              color="primary"
+              hide-details
+              density="compact"
+              inset
+              @update:model-value="toggleAccess(item)"
+            />
+          </div>
+          <div class="fx-mobile-meta">
+            <div>
+              <span>{{ t('admin.api.activeTokens') }}</span>
+              <strong>{{ item.active_tokens }}</strong>
+            </div>
+            <div>
+              <span>{{ t('admin.api.totalRequests') }}</span>
+              <strong>{{ item.total_requests }}</strong>
+            </div>
+            <div>
+              <span>{{ t('admin.api.lastUsed') }}</span>
+              <strong>{{
+                item.last_used_at ? formatDateTime(item.last_used_at, prefs.locale) : t('apiAccess.never')
+              }}</strong>
+            </div>
+          </div>
+          <v-btn
+            class="mt-3"
+            block
+            size="small"
+            variant="tonal"
+            rounded="pill"
+            :prepend-icon="mdiEye"
+            @click="openTokens(item)"
+          >
+            {{ t('admin.api.viewTokens') }}
+          </v-btn>
+        </div>
+      </div>
+    </template>
     <div v-if="hasMore && !loading" class="d-flex justify-center">
       <v-btn variant="tonal" rounded="pill" :loading="loadingMore" @click="load(false)">
         {{ loadingMore ? t('common.loadingMore') : t('common.loadMore') }}
@@ -289,5 +335,69 @@ onMounted(() => void load(true))
 code {
   font-size: 0.8rem;
   color: rgb(var(--v-theme-subtext0));
+}
+.fx-page-heading {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.fx-page-heading .v-btn {
+  flex: 0 0 auto;
+}
+.fx-mobile-list {
+  display: none;
+}
+.fx-mobile-card {
+  border-radius: 14px;
+  min-width: 0;
+}
+.fx-mobile-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+  font-size: 0.78rem;
+}
+.fx-mobile-meta > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.fx-mobile-meta span {
+  color: rgb(var(--v-theme-subtext0));
+  flex: 0 0 auto;
+}
+.fx-mobile-meta strong {
+  font-weight: 600;
+  color: rgb(var(--v-theme-text));
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fx-admin-table :deep(table) {
+  min-width: 760px;
+}
+@media (max-width: 599px) {
+  .fx-desktop-table {
+    display: none !important;
+  }
+  .fx-mobile-list {
+    display: flex;
+  }
+  .fx-admin-search {
+    flex: 1 1 100%;
+    min-width: 0;
+    max-width: none;
+    width: 100%;
+  }
+  .fx-page-header {
+    align-items: stretch !important;
+  }
+  .fx-page-heading {
+    flex: 1 1 100%;
+  }
+  .fx-page-action {
+    width: 100%;
+  }
 }
 </style>

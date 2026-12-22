@@ -275,16 +275,17 @@ onBeforeUnmount(() => {
                 </div>
               </div>
             </Transition>
-            <div class="d-flex align-center justify-end ga-3 pt-6 pb-7">
+            <div class="fx-hero-nav d-flex align-center justify-end ga-3 pt-6 pb-7">
               <div v-if="heroItems.length > 1" class="d-flex align-center ga-2">
                 <v-btn
                   variant="text"
                   size="small"
+                  class="fx-hero-arrow"
                   :icon="mdiChevronLeft"
                   :aria-label="t('home.heroPrev')"
                   @click="nextHero(-1)"
                 />
-                <div class="d-flex align-center ga-1">
+                <div class="fx-hero-dots d-flex align-center ga-1">
                   <v-btn
                     v-for="(item, index) in heroItems"
                     :key="`${item.type}-${item.simkl_id}`"
@@ -300,6 +301,7 @@ onBeforeUnmount(() => {
                 <v-btn
                   variant="text"
                   size="small"
+                  class="fx-hero-arrow"
                   :icon="mdiChevronRight"
                   :aria-label="t('home.heroNext')"
                   @click="nextHero(1)"
@@ -461,6 +463,58 @@ html[lang='km'] .fx-hero-chip {
 .fx-hero-dot-btn {
   min-width: 0;
   padding: 0 2px;
+}
+@media (max-width: 599px) {
+  .fx-hero {
+    min-height: clamp(480px, 74svh, 600px);
+  }
+  .fx-hero-content {
+    padding-top: 20px;
+  }
+  .fx-hero-nav {
+    padding-top: 14px !important;
+    padding-bottom: 18px !important;
+  }
+  .fx-hero-dots {
+    gap: 0 !important;
+  }
+  .fx-hero-dot-btn.v-btn {
+    width: 14px !important;
+    min-width: 14px !important;
+    height: 28px;
+    padding: 0 !important;
+  }
+  .fx-hero-dot {
+    width: 8px;
+  }
+  .fx-hero-dot.is-active {
+    width: 16px;
+  }
+  .fx-hero-arrow.v-btn {
+    width: 30px !important;
+    height: 30px !important;
+  }
+  .fx-hero-title {
+    font-size: clamp(1.75rem, 9vw, 2.25rem) !important;
+    line-height: 1.12;
+  }
+  .fx-hero-overview {
+    font-size: 0.88rem;
+    line-height: 1.5;
+  }
+  .fx-hero-meta-line {
+    font-size: 0.82rem;
+    line-height: 1.45;
+  }
+  .fx-continue-card {
+    width: min(340px, 82vw);
+  }
+  .fx-hero-skeleton {
+    min-height: 340px;
+  }
+  .fx-hero-skeleton-copy {
+    padding: 20px;
+  }
 }
 .fx-hero-dot {
   display: block;

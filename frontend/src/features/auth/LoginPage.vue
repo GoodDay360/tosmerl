@@ -153,6 +153,7 @@ async function submit(): Promise<void> {
   position: relative;
   isolation: isolate;
   overflow: hidden;
+  padding-bottom: 56px;
   background: rgb(var(--v-theme-base));
 }
 .fx-login-collage {

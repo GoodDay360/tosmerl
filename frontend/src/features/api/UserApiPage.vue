@@ -246,7 +246,7 @@ onMounted(() => void load())
                   scopeLabel(scope)
                 }}</v-chip>
               </div>
-              <div class="text-caption text-medium-emphasis mt-2 d-flex flex-wrap ga-3">
+              <div class="fx-token-meta text-caption text-medium-emphasis mt-2 d-flex flex-wrap ga-3">
                 <span>{{ t('apiAccess.createdAt') }}: {{ formatDateTime(token.created_at, prefs.locale) }}</span>
                 <span>{{ t('apiAccess.expiresAt') }}: {{ formatDateTime(token.expires_at, prefs.locale) }}</span>
                 <span
@@ -257,7 +257,7 @@ onMounted(() => void load())
                 >
               </div>
             </div>
-            <div class="d-flex flex-wrap ga-1">
+            <div class="fx-token-actions d-flex flex-wrap ga-1">
               <v-btn
                 v-if="token.status === 'active'"
                 variant="tonal"
@@ -383,5 +383,19 @@ onMounted(() => void load())
   font-size: 13px;
   word-break: break-all;
   user-select: all;
+}
+@media (max-width: 599px) {
+  .fx-token-meta {
+    flex-direction: column;
+    gap: 2px !important;
+    font-size: 0.72rem;
+    line-height: 1.5;
+  }
+  .fx-token-actions {
+    width: 100%;
+  }
+  .fx-token-actions .v-btn {
+    flex: 1 1 0;
+  }
 }
 </style>

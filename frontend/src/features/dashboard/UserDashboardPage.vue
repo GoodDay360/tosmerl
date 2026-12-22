@@ -312,8 +312,8 @@ onMounted(() => void loadAll())
       }}</v-btn>
     </div>
 
-    <v-card class="fx-glass pa-2 pa-sm-3" elevation="0">
-      <v-tabs v-model="tab" color="primary" show-arrows>
+    <v-card class="fx-glass pa-2 pa-sm-3 fx-dash-tabs" elevation="0">
+      <v-tabs v-model="tab" color="primary">
         <v-tab value="favorites">{{ t('dashboard.favoritesTab') }}</v-tab>
         <v-tab value="settings">{{ t('dashboard.settingsTab') }}</v-tab>
       </v-tabs>
@@ -325,7 +325,7 @@ onMounted(() => void loadAll())
     <template v-else>
       <section v-if="tab === 'favorites'" class="d-flex flex-column flex-lg-row ga-4">
         <div class="flex-grow-1 min-w-0 d-flex flex-column ga-4">
-          <div class="d-flex flex-wrap align-center ga-2">
+          <div class="fx-fav-controls d-flex flex-wrap align-center ga-2">
             <v-chip
               :color="favoriteFilter === 'all' ? 'primary' : undefined"
               :variant="favoriteFilter === 'all' ? 'flat' : 'outlined'"
@@ -357,7 +357,7 @@ onMounted(() => void loadAll())
           </div>
 
           <StatePanel v-if="!favorites.length" kind="empty" :body="t('favorites.empty')" />
-          <div v-else class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-4">
+          <div v-else class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4">
             <div v-for="(fav, index) in favorites" :key="fav.title_ref" class="d-flex flex-column ga-2">
               <TitleCard
                 v-if="fav.title"
@@ -510,12 +510,12 @@ onMounted(() => void loadAll())
 
       <v-card v-if="tab === 'settings'" class="fx-glass rounded-xl pa-4 pa-sm-5" elevation="0">
         <div class="d-flex flex-wrap align-center justify-space-between ga-3">
-          <div>
+          <div class="min-w-0">
             <h2 class="text-subtitle-1 font-weight-bold">{{ t('dashboard.apiAccessSection') }}</h2>
             <p class="text-body-2 text-medium-emphasis mt-1">{{ t('dashboard.apiAccessHelp') }}</p>
           </div>
-          <div class="d-flex flex-wrap ga-2">
-            <v-chip color="success" variant="tonal" :prepend-icon="mdiCheckCircle">
+          <div class="fx-api-status d-flex flex-wrap align-center ga-2">
+            <v-chip class="fx-api-status-chip" color="success" variant="tonal" :prepend-icon="mdiCheckCircle">
               {{ auth.apiAccessEnabled ? t('apiAccess.enabled') : t('apiAccess.disabled') }}
             </v-chip>
             <v-btn variant="tonal" rounded="pill" :prepend-icon="mdiApi" to="/api-access">{{
@@ -569,6 +569,46 @@ onMounted(() => void loadAll())
 }
 .fx-category-panel {
   width: 100%;
+}
+@media (max-width: 599px) {
+  .fx-dash-tabs :deep(.v-tab) {
+    min-width: 0;
+    flex: 1 1 0;
+    padding-inline: 12px;
+  }
+  .fx-dash-tabs :deep(.v-slide-group__prev),
+  .fx-dash-tabs :deep(.v-slide-group__next) {
+    display: none !important;
+  }
+  .fx-fav-controls {
+    align-items: stretch !important;
+  }
+  .fx-fav-controls .v-spacer {
+    display: none;
+  }
+  .fx-favorites-sort {
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+  }
+  .fx-category-panel :deep(.v-list-item) {
+    padding-inline: 8px;
+  }
+  .fx-api-status {
+    width: 100%;
+  }
+  .fx-api-status-chip {
+    max-width: 100%;
+    height: auto !important;
+    white-space: normal;
+    padding-block: 4px;
+  }
+  .fx-api-status-chip :deep(.v-chip__content) {
+    white-space: normal;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
 }
 @media (min-width: 1280px) {
   .fx-category-panel {

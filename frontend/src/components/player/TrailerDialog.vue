@@ -18,9 +18,9 @@ const { t } = useTypedI18n()
   <v-dialog v-model="open" max-width="960">
     <v-card class="fx-glass-strong overflow-hidden">
       <div class="d-flex align-center justify-space-between pa-3 pa-sm-4">
-        <div class="d-flex align-center ga-2">
+        <div class="d-flex align-center ga-2 min-w-0">
           <v-chip size="small" color="primary" variant="tonal">{{ t('watch.trailer') }}</v-chip>
-          <span class="font-weight-bold">{{ title }}</span>
+          <span class="font-weight-bold text-truncate">{{ title }}</span>
         </div>
         <v-btn variant="text" :icon="mdiClose" :aria-label="t('common.close')" @click="open = false" />
       </div>

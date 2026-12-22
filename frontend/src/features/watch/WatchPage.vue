@@ -585,7 +585,7 @@ void auth
 
         <div v-if="nextEpisode" class="mt-4">
           <v-card
-            class="fx-glass rounded-xl pa-4 d-flex flex-wrap align-center justify-space-between ga-3"
+            class="fx-next-card fx-glass rounded-xl pa-4 d-flex flex-wrap align-center justify-space-between ga-3"
             elevation="0"
           >
             <div class="d-flex align-center ga-3 min-w-0">
@@ -643,5 +643,16 @@ void auth
 }
 .fx-watch-title {
   max-width: 70vw;
+}
+@media (max-width: 599px) {
+  .fx-watch-episodes {
+    max-height: 420px;
+  }
+  .fx-next-card > .v-btn {
+    width: 100%;
+  }
+  .fx-watch-title {
+    max-width: 100%;
+  }
 }
 </style>
