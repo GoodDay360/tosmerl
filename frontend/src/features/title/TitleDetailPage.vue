@@ -502,9 +502,11 @@ onMounted(() => void load())
               item-title="title"
               item-value="value"
               :label="t('title.seasonFilter')"
-              :menu-props="{ maxHeight: 320 }"
+              :menu-props="{ maxHeight: 280, contentClass: 'fx-season-menu' }"
+              :list-props="{ density: 'compact' }"
               density="compact"
               variant="outlined"
+              rounded="pill"
               hide-details
               auto-select-first
               class="fx-season-select"
@@ -728,8 +730,11 @@ html[lang='km'] .fx-detail-overview {
     background-color 0.2s ease;
 }
 .fx-season-select {
-  width: 240px;
+  width: 172px;
   max-width: 100%;
+}
+.fx-season-select :deep(.v-field__input) {
+  font-size: 0.875rem;
 }
 .fx-episode-selected {
   border-color: rgba(var(--v-theme-primary), 0.7);
@@ -770,7 +775,16 @@ html[lang='km'] .fx-detail-overview {
     width: 112px;
   }
   .fx-season-select {
-    width: 100%;
+    width: 152px;
   }
+}
+</style>
+
+<style>
+.fx-season-menu .v-list-item-title {
+  font-size: 0.875rem;
+}
+.fx-season-menu .v-list-item-subtitle {
+  font-size: 0.75rem;
 }
 </style>
