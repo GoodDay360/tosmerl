@@ -614,5 +614,9 @@
     "loadingContent": "Loading content",
     "mainNavigation": "Main navigation",
     "mobileNavigation": "Mobile navigation"
+  },
+  "footer": {
+    "createdBy": "Created by:",
+    "source": "Source code · Self-host"
   }
 }

@@ -10,6 +10,7 @@ import { applyFlavorToDocument, buildThemes, type AccentKey, type FlavorKey } fr
 import { initAos, refreshAos } from '@/plugins/aos'
 import type { Locale } from '@/i18n'
 import AppShell from '@/components/layout/AppShell.vue'
+import SiteFootbar from '@/components/layout/SiteFootbar.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -98,6 +99,8 @@ onBeforeUnmount(() => window.removeEventListener('tosmerl:unauthorized', onUnaut
         <component :is="Component" :key="current.fullPath" />
       </router-view>
     </AppShell>
+
+    <SiteFootbar />
 
     <v-snackbar v-model="ui.snackbar" :color="ui.color" :timeout="ui.timeout" location="bottom center">
       {{ ui.message }}

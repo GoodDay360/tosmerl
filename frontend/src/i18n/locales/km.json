@@ -614,5 +614,9 @@
     "loadingContent": "កំពុងផ្ទុកមាតិកា",
     "mainNavigation": "ម៉ឺនុយចម្បង",
     "mobileNavigation": "ម៉ឺនុយចល័ត"
+  },
+  "footer": {
+    "createdBy": "បង្កើតដោយ៖",
+    "source": "កូដប្រភព · ដាក់ម៉ាស៊ីនផ្ទាល់ខ្លួន"
   }
 }
