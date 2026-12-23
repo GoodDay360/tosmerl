@@ -54,6 +54,7 @@
   --fx-on-color: rgb(var(--v-theme-mantle));
   position: relative;
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
   gap: 8px;

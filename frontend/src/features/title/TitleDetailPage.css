@@ -248,6 +248,13 @@ html[lang='km'] .fx-detail-overview {
   }
 }
 
+.fx-episode-play.fx-btn {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  border-radius: 9999px;
+}
 .fx-episode-play .fx-icon,
 .fx-episode-play .fx-icon path {
   fill: currentColor !important;
