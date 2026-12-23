@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 6,
   "providers": {
     "framextv": {
       "title": "frameXTV",
@@ -71,6 +71,24 @@
       },
       "external_audio_switch": true,
       "priority": 13
+    },
+    "autoembed": {
+      "title": "AutoEmbed",
+      "id_type": {
+        "movie": "tmdb",
+        "tv": "tmdb"
+      },
+      "url_schema": {
+        "movie": "https://autoembed.sbs/embed/movie/{id}/",
+        "tv": "https://autoembed.sbs/embed/tv/{id}/{season}/{episode}/"
+      },
+      "capabilities": {
+        "progress": false,
+        "seek": false,
+        "resume": false,
+        "subtitles": true
+      },
+      "priority": 14
     },
     "vidsrc": {
       "title": "VidSrc",
