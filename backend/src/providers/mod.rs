@@ -497,6 +497,7 @@ pub struct ResolveTarget {
     pub season: Option<i32>,
     pub episode: Option<i32>,
     pub audio: Option<String>,
+    pub start_at: Option<i32>,
     pub provider_id: Option<String>,
 }
 
@@ -580,6 +581,7 @@ pub fn parse_resolve_target(
     season_raw: Option<&str>,
     episode_raw: Option<&str>,
     audio_raw: Option<&str>,
+    start_at_raw: Option<&str>,
     provider_id: Option<&str>,
 ) -> Result<ResolveTarget, ApiError> {
     let simkl_id = parse_title_ref(title_ref).map_err(ApiError::from)?;
@@ -634,6 +636,18 @@ pub fn parse_resolve_target(
             return Err(invalid_query("audio", "audio must be sub or dub"));
         }
     };
+    let start_at = match start_at_raw
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        None => None,
+        Some(raw) => Some(
+            raw.parse::<i32>()
+                .ok()
+                .filter(|value| *value >= 0)
+                .ok_or_else(|| invalid_query("start_at", "start_at must be a non-negative integer"))?,
+        ),
+    };
     let provider_id = provider_id
         .map(str::trim)
         .filter(|value| !value.is_empty())
@@ -644,6 +658,7 @@ pub fn parse_resolve_target(
         season,
         episode,
         audio,
+        start_at,
         provider_id,
     })
 }
@@ -775,7 +790,11 @@ fn build_anisrc_url(
     if !matches!(audio, "sub" | "dub") {
         return None;
     }
-    Some(format!("{base}/embed/anime/{anilist}/{episode}-{audio}"))
+    let mut url = format!("{base}/embed/anime/{anilist}/{episode}-{audio}");
+    if let Some(start_at) = target.start_at.filter(|value| *value > 0) {
+        url.push_str(&format!("?startAt={start_at}"));
+    }
+    Some(url)
 }
 
 fn build_frame_tv_url(

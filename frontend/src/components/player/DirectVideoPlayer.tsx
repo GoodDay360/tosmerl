@@ -61,6 +61,16 @@ export default function DirectVideoPlayer(props: DirectVideoPlayerProps) {
 
   createEffect(
     on(
+      () => props.src,
+      () => {
+        seekedOnLoad = false
+      },
+      { defer: true },
+    ),
+  )
+
+  createEffect(
+    on(
       () => props.resumePosition ?? 0,
       (value) => {
         const video = videoRef

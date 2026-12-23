@@ -1,0 +1,62 @@
+# TosMerl all-in-one stack: app + PostgreSQL.
+#
+# Quick start:
+#   docker compose up -d --build
+#   open http://localhost:8080
+#   docker compose logs tosmerl
+#
+# Optional overrides (environment or a local .env file beside this file):
+#   SIMKL_CLIENT_ID=<your Simkl V1 client ID>   # required for catalog metadata
+#   ADMIN_USER / ADMIN_PASSWORD                 # first-admin bootstrap credentials
+#   FRONTEND_URL=https://app.example.com        # exact public website origin
+#   DATABASE_PASSWORD / DATABASE_USER / DATABASE_NAME
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${DATABASE_NAME:-tosmerl}
+      POSTGRES_USER: ${DATABASE_USER:-tosmerl}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:-tosmerl}
+    volumes:
+      - tosmerl-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  tosmerl:
+    image: ghcr.io/goodday360/tosmerl:${TOSMERL_VERSION:-latest}
+    build:
+      context: .
+      args:
+        VITE_API_BASE_URL: /api
+    init: true
+    environment:
+      APP_ENV: production
+      SERVER_MODE: full
+      SERVER_HOST: 0.0.0.0
+      SERVER_PORT: "8080"
+      FRONTEND_DIST: /app/web
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8080}
+      PUBLIC_API_ENABLED: ${PUBLIC_API_ENABLED:-true}
+      DATABASE_HOST: db
+      DATABASE_PORT: "5432"
+      DATABASE_NAME: ${DATABASE_NAME:-tosmerl}
+      DATABASE_USER: ${DATABASE_USER:-tosmerl}
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD:-tosmerl}
+      DATABASE_SSL_MODE: disable
+      DATABASE_MAX_CONNECTIONS: ${DATABASE_MAX_CONNECTIONS:-10}
+      SIMKL_CLIENT_ID: ${SIMKL_CLIENT_ID:-tosmerl-docker-demo}
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-TosMerl-Admin-2026}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${TOSMERL_PORT:-8080}:8080"
+    restart: unless-stopped
+
+volumes:
+  tosmerl-db:

@@ -1,4 +1,4 @@
-import { Show, createMemo, createSignal, onCleanup, onMount } from 'solid-js'
+import { Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js'
 import { mdiAlertCircle } from '@mdi/js'
 import { useTypedI18n } from '@/i18n'
 import type { Capabilities, MediaType, ResolveSource } from '@/lib/types'
@@ -36,6 +36,7 @@ export default function ProviderPlayer(props: ProviderPlayerProps) {
   let settleTimer: ReturnType<typeof setTimeout> | null = null
   let resumeSent = false
   let adapterState: AdapterParseState = {}
+  let currentSourceKey = ''
 
   const adapter = createMemo(() => getAdapter(props.providerId))
   const capabilities = createMemo<Capabilities>(
@@ -156,7 +157,20 @@ export default function ProviderPlayer(props: ProviderPlayerProps) {
     startLoading()
   }
 
+  createEffect(
+    on(
+      () => `${props.providerId}|${props.source.url}`,
+      (key) => {
+        if (currentSourceKey === key) return
+        currentSourceKey = key
+        startLoading()
+      },
+      { defer: true },
+    ),
+  )
+
   onMount(() => {
+    currentSourceKey = `${props.providerId}|${props.source.url}`
     window.addEventListener('message', onMessage)
     startLoading()
   })

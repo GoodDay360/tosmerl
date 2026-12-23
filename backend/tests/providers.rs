@@ -131,6 +131,7 @@ fn target(
         season,
         episode,
         audio: None,
+        start_at: None,
         provider_id: None,
     }
 }
@@ -307,6 +308,7 @@ async fn framextv_builds_movie_tv_and_anime_urls_from_stored_ids() {
 
     let mut dub_target = target("simkl:1003", "anime", Some(1), Some(2));
     dub_target.audio = Some("dub".to_string());
+    dub_target.start_at = Some(42);
     let dub_resp =
         providers::resolve_providers(&db.pool, Some("http://localhost:5173"), dub_target)
             .await
@@ -316,7 +318,10 @@ async fn framextv_builds_movie_tv_and_anime_urls_from_stored_ids() {
         .iter()
         .find(|source| source.provider_id == "anisrc")
         .unwrap();
-    assert_eq!(anisrc_dub.url, "https://anisrc.ru/embed/anime/1/2-dub");
+    assert_eq!(
+        anisrc_dub.url,
+        "https://anisrc.ru/embed/anime/1/2-dub?startAt=42"
+    );
 
     sqlx::query(
         "UPDATE provider_type_defaults SET provider_id = 'anisrc' WHERE media_type = 'anime'",
@@ -634,13 +639,13 @@ async fn blocked_and_disabled_providers_are_skipped_and_filter_errors_are_stable
     assert_eq!(error.code(), "PROVIDER_NOT_FOUND");
     assert_eq!(error.status_code(), axum::http::StatusCode::NOT_FOUND);
 
-    let parsed = parse_resolve_target("simkl:1301", "movie", None, None, None, None)
+    let parsed = parse_resolve_target("simkl:1301", "movie", None, None, None, None, None)
         .expect("parse valid target");
     assert_eq!(parsed.title_ref, "simkl:1301");
-    let bad_ref =
-        parse_resolve_target("simkl:01", "movie", None, None, None, None).expect_err("invalid ref");
+    let bad_ref = parse_resolve_target("simkl:01", "movie", None, None, None, None, None)
+        .expect_err("invalid ref");
     assert_eq!(bad_ref.code(), "TITLE_REF_INVALID");
-    let bad_slot = parse_resolve_target("simkl:1301", "tv", Some("1"), None, None, None)
+    let bad_slot = parse_resolve_target("simkl:1301", "tv", Some("1"), None, None, None, None)
         .expect_err("season without episode");
     assert_eq!(bad_slot.code(), "VALIDATION_ERROR");
     let bad_audio = parse_resolve_target(
@@ -650,9 +655,21 @@ async fn blocked_and_disabled_providers_are_skipped_and_filter_errors_are_stable
         Some("1"),
         Some("raw"),
         None,
+        None,
     )
     .expect_err("invalid audio");
     assert_eq!(bad_audio.code(), "INVALID_QUERY");
+    let bad_start = parse_resolve_target(
+        "simkl:1301",
+        "anime",
+        Some("1"),
+        Some("1"),
+        Some("sub"),
+        Some("-1"),
+        None,
+    )
+    .expect_err("invalid start_at");
+    assert_eq!(bad_start.code(), "INVALID_QUERY");
     let _ = title;
     db.cleanup().await;
 }

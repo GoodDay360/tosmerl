@@ -85,6 +85,29 @@ use `https://app.example.com/api` when the API is served at the same origin as t
 relative `/api` when the backend serves the built HTML itself on that origin. The development value
 `http://localhost:8080/api` is only for the local Vite server; rebuild the frontend after changing it.
 
+### Docker all-in-one stack
+
+The repository includes a multi-stage `Dockerfile` that builds the frontend and backend into one
+image, plus `docker-compose.yml` with PostgreSQL. One command starts the whole app; no separate
+frontend build, `.env` files, or reverse-proxy configuration are needed for local use:
+
+```bash
+docker compose up -d --build
+docker compose logs tosmerl
+```
+
+Open the URL printed by the container (`http://localhost:8080` by default). The startup banner also
+prints the default bootstrap admin login (`admin` / `TosMerl-Admin-2026`) so you can sign in
+immediately; change that password after logging in. A real Simkl V1 client ID is still needed for
+catalog metadata — set `SIMKL_CLIENT_ID=<your-id>` in the environment or in a local `.env` beside
+`docker-compose.yml`. The image also runs standalone against an external PostgreSQL instance by
+supplying the usual `DATABASE_*` environment variables.
+
+Common overrides: `TOSMERL_PORT` (host port, default `8080`), `FRONTEND_URL` (exact public origin,
+default `http://localhost:8080`), `ADMIN_USER` / `ADMIN_PASSWORD`, and `DATABASE_*`. The published
+image is `ghcr.io/goodday360/tosmerl:latest` (also tagged with the release version) for
+`linux/amd64` and `linux/arm/v7`.
+
 ## Server modes and commands
 
 The single backend binary is `tosmerl-server`. It has two modes:

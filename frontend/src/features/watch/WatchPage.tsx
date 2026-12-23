@@ -83,6 +83,7 @@ export default function WatchPage() {
   const [resumeUnsupported, setResumeUnsupported] = createSignal(false)
   const [watchedLocally, setWatchedLocally] = createSignal(false)
   const [markBusy, setMarkBusy] = createSignal(false)
+  const [audioBusy, setAudioBusy] = createSignal(false)
   const [audioSwitchVisible, setAudioSwitchVisible] = createSignal(false)
 
   let tracker: ProgressTracker | null = null
@@ -277,12 +278,12 @@ export default function WatchPage() {
     buildTracker(source)
   }
 
-  function trySelectInitial(): void {
+  function trySelectInitial(keptProviderId?: string | null): void {
     if (!resolveData()) return
     const sources = playableSources()
     if (!sources.length) return
     const queryProvider = queryString(location.query.provider) ?? null
-    const preferredProviderId = queryProvider ?? resolveData()?.selected_provider_id ?? null
+    const preferredProviderId = queryProvider ?? keptProviderId ?? resolveData()?.selected_provider_id ?? null
     const preferred = (preferredProviderId && sources.find((s) => s.provider_id === preferredProviderId)) || sources[0]
     selectSource(preferred, 'initial')
     if (initialProgress()?.watched) setWatchedLocally(true)
@@ -383,13 +384,14 @@ export default function WatchPage() {
     }
   }
 
-  function resolveQuery(): Record<string, string | number> {
+  function resolveQuery(startAt?: number): Record<string, string | number> {
     const query: Record<string, string | number> = { title_ref: titleRef(), type: type() }
     if (isSeries()) {
       query.season = season() ?? 1
       query.episode = episode() ?? 1
       query.audio = audio()
     }
+    if (startAt !== undefined && startAt > 0) query.start_at = startAt
     return query
   }
 
@@ -408,35 +410,53 @@ export default function WatchPage() {
     }
   }
 
-  async function reloadActiveSource(): Promise<void> {
+  async function changeAudio(next: AudioVariant): Promise<void> {
+    if (audio() === next || audioBusy()) return
+    const previous = audio()
     const seq = ++resolveSeq
-    setResolveLoading(true)
+    setAudio(next)
+    setAudioBusy(true)
     try {
-      const response = await api.get<ResolveResponse>('/providers/resolve', resolveQuery())
+      const startAt = latestPosition() > 0 ? Math.floor(latestPosition()) : undefined
+      const response = await api.get<ResolveResponse>('/providers/resolve', resolveQuery(startAt))
       if (seq !== resolveSeq) return
       setResolveData(response)
       const currentId = selectedProviderId()
-      const next = orderedPlayableSources(response.sources ?? [], failedProviderIds()).find(
+      const nextSource = orderedPlayableSources(response.sources ?? [], failedProviderIds()).find(
         (source) => source.provider_id === currentId,
       )
-      if (next) {
-        setActiveSource(next)
-        setActiveCapabilities(capabilitiesFor(next))
+      if (nextSource) {
+        setActiveSource(nextSource)
+        setActiveCapabilities(capabilitiesFor(nextSource))
       } else if (!error()) {
         trySelectInitial()
       }
     } catch (err) {
       if (seq !== resolveSeq) return
+      setAudio(previous)
       ui.notify(translateError(t, err), 'error')
     } finally {
-      if (seq === resolveSeq) setResolveLoading(false)
+      setAudioBusy(false)
     }
   }
 
-  async function changeAudio(next: AudioVariant): Promise<void> {
-    if (audio() === next) return
-    setAudio(next)
-    await reloadActiveSource()
+  async function loadEpisodeContext(): Promise<void> {
+    const keptProvider = selectedProviderId()
+    destroyTracker()
+    setError('')
+    setActiveSource(null)
+    setFailedProviderIds([])
+    setLatestPosition(0)
+    setLatestDuration(0)
+    setWatchedLocally(false)
+    try {
+      const progressResult = await findProgressForEpisode(titleRef(), type(), season(), episode())
+      setInitialProgress(progressResult)
+      await loadResolve()
+      if (!error()) trySelectInitial(keptProvider)
+    } catch (err) {
+      setError(translateError(t, err))
+    }
   }
 
   async function load(): Promise<void> {
@@ -505,9 +525,19 @@ export default function WatchPage() {
   })
   createEffect(
     on(
-      () => [type(), simklId(), season(), episode(), restartRequested()] as const,
+      () => `${type()}/${simklId()}`,
       () => {
         void load()
+      },
+      { defer: true },
+    ),
+  )
+  createEffect(
+    on(
+      () => `${season() ?? ''}/${episode() ?? ''}/${restartRequested()}`,
+      () => {
+        if (!detail() || loading()) return
+        void loadEpisodeContext()
       },
       { defer: true },
     ),
@@ -707,41 +737,33 @@ export default function WatchPage() {
                               </div>
                             }
                           >
-                            <Show keyed when={`${activeSource()!.provider_id}-${activeSource()!.url}`}>
-                              {(_key) => (
-                                <DirectVideoPlayer
-                                  src={directUrl()!}
-                                  poster={detail()!.fanart_url || detail()!.poster_url}
-                                  title={detail()!.title}
-                                  resumePosition={resumePosition()}
-                                  onPlayerEvent={onPlayerEvent}
-                                  onReady={onReady}
-                                />
-                              )}
-                            </Show>
+                            <DirectVideoPlayer
+                              src={directUrl()!}
+                              poster={detail()!.fanart_url || detail()!.poster_url}
+                              title={detail()!.title}
+                              resumePosition={resumePosition()}
+                              onPlayerEvent={onPlayerEvent}
+                              onReady={onReady}
+                            />
                           </Show>
                         </Match>
                         <Match when={activeSource() && selectedProviderId()}>
-                          <Show keyed when={`${selectedProviderId()}-${activeSource()!.url}`}>
-                            {(_key) => (
-                              <ProviderPlayer
-                                providerId={selectedProviderId()!}
-                                providerLabel={serverLabel(selectedProviderId()!)}
-                                source={activeSource()!}
-                                titleRef={titleRef()}
-                                type={type()}
-                                season={season()}
-                                episode={episode()}
-                                title={detail()!.title}
-                                resumePosition={resumePosition()}
-                                capabilities={activeCapabilities()}
-                                onPlayerEvent={onPlayerEvent}
-                                onSourceChange={onSourceChange}
-                                onFailed={onProviderFailed}
-                                onReady={onReady}
-                              />
-                            )}
-                          </Show>
+                          <ProviderPlayer
+                            providerId={selectedProviderId()!}
+                            providerLabel={serverLabel(selectedProviderId()!)}
+                            source={activeSource()!}
+                            titleRef={titleRef()}
+                            type={type()}
+                            season={season()}
+                            episode={episode()}
+                            title={detail()!.title}
+                            resumePosition={resumePosition()}
+                            capabilities={activeCapabilities()}
+                            onPlayerEvent={onPlayerEvent}
+                            onSourceChange={onSourceChange}
+                            onFailed={onProviderFailed}
+                            onReady={onReady}
+                          />
                         </Match>
                       </Switch>
                     </Show>
@@ -759,6 +781,7 @@ export default function WatchPage() {
                           class="fx-player-audio-btn"
                           classList={{ 'is-active': audio() === 'sub' }}
                           aria-pressed={audio() === 'sub'}
+                          disabled={audioBusy()}
                           onClick={() => void changeAudio('sub')}
                         >
                           {t('watch.audioSub')}
@@ -768,6 +791,7 @@ export default function WatchPage() {
                           class="fx-player-audio-btn"
                           classList={{ 'is-active': audio() === 'dub' }}
                           aria-pressed={audio() === 'dub'}
+                          disabled={audioBusy()}
                           onClick={() => void changeAudio('dub')}
                         >
                           {t('watch.audioDub')}
