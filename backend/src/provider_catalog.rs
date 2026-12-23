@@ -606,6 +606,8 @@ async fn record_tombstone_skip(
 ///   and priority so an admin can review and enable them.
 /// - Providers explicitly deleted from the dashboard are skipped using their
 ///   tombstone instead of being silently re-created.
+/// - Admin ID type overrides are cleared so the synced catalog's ID type
+///   configuration takes effect again.
 pub async fn sync_catalog(
     pool: &PgPool,
     data_url: Option<&str>,
@@ -657,6 +659,10 @@ pub async fn sync_catalog(
         .await
         .map_err(SyncCatalogError::Database)?;
     }
+    sqlx::query("DELETE FROM provider_id_type_overrides")
+        .execute(&mut *tx)
+        .await
+        .map_err(SyncCatalogError::Database)?;
     tx.commit().await.map_err(SyncCatalogError::Database)?;
 
     let status = catalog_status(pool, Some(data_url), false).await;

@@ -398,8 +398,11 @@
       "catalogSource": "Source",
       "catalogSync": "Sync update",
       "catalogSyncing": "Syncing…",
-      "catalogSyncConfirm": "Sync provider catalog to v{remote}? Existing provider edits (name, enabled, priority, base URL, rights) are kept, and new providers are added disabled for review.",
-      "catalogSynced": "Provider catalog synced."
+      "catalogSyncConfirm": "Warning: syncing the provider catalog to v{remote} keeps provider edits (name, enabled, priority, base URL, rights), but it will overwrite your custom ID type edits for movies, TV and anime with the catalog defaults. New providers are added disabled for review.",
+      "catalogSynced": "Provider catalog synced.",
+      "idTypeDefault": "Catalog default",
+      "idTypeFor": "ID type · {type}",
+      "catalogSyncWarningTitle": "Overwrite custom ID type edits?"
     },
     "mappings": {
       "title": "Provider mappings",

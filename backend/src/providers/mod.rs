@@ -222,6 +222,8 @@ pub struct EffectiveProvider {
     pub supports_admin_mappings: bool,
     pub default_priority: i32,
     pub id_types: HashMap<String, Vec<String>>,
+    pub default_id_types: HashMap<String, String>,
+    pub id_type_overrides: HashMap<String, String>,
     pub url_schemas: HashMap<String, String>,
     pub external_audio_switch: bool,
     pub adapter: Option<String>,
@@ -277,10 +279,23 @@ fn effective_from_static(meta: &ProviderMeta) -> EffectiveProvider {
         supports_admin_mappings: meta.supports_admin_mappings,
         default_priority: meta.default_priority,
         id_types,
+        default_id_types: HashMap::new(),
+        id_type_overrides: HashMap::new(),
         url_schemas: HashMap::new(),
         external_audio_switch: meta.external_audio_switch,
         adapter: None,
     }
+}
+
+fn first_id_types(id_types: &HashMap<String, Vec<String>>) -> HashMap<String, String> {
+    id_types
+        .iter()
+        .filter_map(|(media_type, values)| {
+            values
+                .first()
+                .map(|value| (media_type.clone(), value.clone()))
+        })
+        .collect()
 }
 
 fn apply_catalog_entry(
@@ -329,6 +344,8 @@ fn apply_catalog_entry(
             .map(|value| value.default_priority)
             .unwrap_or(entry.priority),
         id_types: entry.id_types.clone(),
+        default_id_types: HashMap::new(),
+        id_type_overrides: HashMap::new(),
         url_schemas: entry.url_schemas.clone(),
         external_audio_switch: entry.external_audio_switch.unwrap_or_else(|| {
             base.map(|value| value.external_audio_switch)
@@ -367,16 +384,58 @@ pub fn effective_providers(catalog: Option<&CatalogDocument>) -> Vec<EffectivePr
             out.push(apply_catalog_entry(None, None, entry));
         }
     }
+    for provider in &mut out {
+        provider.default_id_types = first_id_types(&provider.id_types);
+    }
     out
+}
+
+async fn apply_id_type_overrides(
+    pool: &PgPool,
+    definitions: &mut [EffectiveProvider],
+) -> Result<(), sqlx::Error> {
+    let rows: Vec<(String, Value)> =
+        sqlx::query_as("SELECT provider_id, overrides FROM provider_id_type_overrides")
+            .fetch_all(pool)
+            .await?;
+    for (provider_id, value) in rows {
+        let Some(provider) = definitions
+            .iter_mut()
+            .find(|provider| provider.id == provider_id)
+        else {
+            continue;
+        };
+        let Some(overrides) = value.as_object() else {
+            continue;
+        };
+        let mut applied = HashMap::new();
+        for (media_type, id_type_value) in overrides {
+            let Some(id_type) = id_type_value
+                .as_str()
+                .filter(|value| is_supported_id_type(value))
+            else {
+                continue;
+            };
+            if !provider.supports_type(media_type) {
+                continue;
+            }
+            provider
+                .id_types
+                .insert(media_type.clone(), vec![id_type.to_string()]);
+            applied.insert(media_type.clone(), id_type.to_string());
+        }
+        provider.id_type_overrides = applied;
+    }
+    Ok(())
 }
 
 pub async fn load_effective_providers(
     pool: &PgPool,
 ) -> Result<Vec<EffectiveProvider>, sqlx::Error> {
     let installed = load_installed_catalog(pool).await?;
-    Ok(effective_providers(
-        installed.as_ref().map(|value| &value.document),
-    ))
+    let mut definitions = effective_providers(installed.as_ref().map(|value| &value.document));
+    apply_id_type_overrides(pool, &mut definitions).await?;
+    Ok(definitions)
 }
 
 pub fn effective_allowed_origins_for(
@@ -453,6 +512,9 @@ pub struct AdminProvider {
     pub external_audio_switch: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub adapter: Option<String>,
+    pub id_types: HashMap<String, String>,
+    pub default_id_types: HashMap<String, String>,
+    pub id_type_overrides: HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, FromRow)]
@@ -531,6 +593,9 @@ fn admin_provider_from_row(row: ProviderRow, meta: &EffectiveProvider) -> AdminP
         supports_admin_mappings: meta.supports_admin_mappings,
         external_audio_switch: meta.external_audio_switch,
         adapter: meta.adapter.clone(),
+        id_types: first_id_types(&meta.id_types),
+        default_id_types: meta.default_id_types.clone(),
+        id_type_overrides: meta.id_type_overrides.clone(),
     }
 }
 
@@ -713,6 +778,8 @@ struct ResolveTitleRow {
     imdb_id: Option<String>,
     mal_id: Option<String>,
     anilist_id: Option<String>,
+    tvdb_id: Option<String>,
+    anidb_id: Option<String>,
     watch_links: Value,
 }
 
@@ -888,6 +955,13 @@ fn provider_for_resolve<'a>(
     Ok((meta, row))
 }
 
+pub const SUPPORTED_ID_TYPES: &[&str] =
+    &["mal", "imdb", "tmdb", "anilist", "tvdb", "anidb", "simkl"];
+
+pub fn is_supported_id_type(value: &str) -> bool {
+    SUPPORTED_ID_TYPES.contains(&value)
+}
+
 fn is_numeric_external_id(raw: &str) -> bool {
     !raw.is_empty()
         && raw.len() <= 19
@@ -939,6 +1013,18 @@ fn catalog_external_id(row: &ResolveTitleRow, id_type: &str) -> Option<String> {
             .map(ToString::to_string),
         "anilist" => row
             .anilist_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| is_numeric_external_id(id))
+            .map(ToString::to_string),
+        "tvdb" => row
+            .tvdb_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| is_numeric_external_id(id))
+            .map(ToString::to_string),
+        "anidb" => row
+            .anidb_id
             .as_deref()
             .map(str::trim)
             .filter(|id| is_numeric_external_id(id))
@@ -1476,7 +1562,7 @@ pub async fn resolve_providers(
     let simkl_id = parse_title_ref(&target.title_ref).map_err(ApiError::from)?;
     let title_row = sqlx::query_as::<_, ResolveTitleRow>(
         r#"
-        SELECT id, type AS media_type, simkl_id, tmdb_id, imdb_id, mal_id, anilist_id, watch_links
+        SELECT id, type AS media_type, simkl_id, tmdb_id, imdb_id, mal_id, anilist_id, tvdb_id, anidb_id, watch_links
         FROM titles
         WHERE simkl_id = $1 AND type = $2
         ORDER BY created_at ASC, id ASC

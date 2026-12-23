@@ -4,6 +4,8 @@ use axum::{
     routing::{get, patch, post},
     Extension, Json, Router,
 };
+use std::collections::HashMap;
+
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::FromRow;
@@ -66,6 +68,7 @@ struct ProviderPatchBody {
     base_url: Option<String>,
     rights_source: Option<String>,
     rights_url: Option<String>,
+    id_types: Option<std::collections::HashMap<String, Option<String>>>,
 }
 
 #[derive(FromRow)]
@@ -602,6 +605,7 @@ async fn update_provider(
         && body.base_url.is_none()
         && body.rights_source.is_none()
         && body.rights_url.is_none()
+        && body.id_types.is_none()
     {
         return Err(validation_error(
             "request",
@@ -645,6 +649,36 @@ async fn update_provider(
             "base_url",
             "this provider does not use a hostname / base URL",
         ));
+    }
+    let mut id_type_patch: Option<HashMap<String, Option<String>>> = None;
+    if let Some(raw_patch) = body.id_types.as_ref() {
+        let mut validated = HashMap::new();
+        for (media_type, raw_value) in raw_patch {
+            if !matches!(media_type.as_str(), "movie" | "tv" | "anime") {
+                return Err(validation_error(
+                    "id_types",
+                    "id_types keys must be movie, tv, or anime",
+                ));
+            }
+            if !meta.supports_type(media_type) {
+                return Err(validation_error(
+                    "id_types",
+                    "provider does not support this media type",
+                ));
+            }
+            let value = match raw_value {
+                Some(raw) => {
+                    let trimmed = raw.trim();
+                    if !crate::providers::is_supported_id_type(trimmed) {
+                        return Err(validation_error("id_types", "unsupported external ID type"));
+                    }
+                    Some(trimmed.to_string())
+                }
+                None => None,
+            };
+            validated.insert(media_type.clone(), value);
+        }
+        id_type_patch = Some(validated);
     }
 
     let mut tx = state.pool.begin().await.map_err(ApiError::internal)?;
@@ -719,6 +753,49 @@ async fn update_provider(
         ApiError::internal(error)
     })?;
 
+    let before_overrides: Value = sqlx::query_scalar(
+        "SELECT overrides FROM provider_id_type_overrides WHERE provider_id = $1",
+    )
+    .bind(&provider_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(ApiError::internal)?
+    .unwrap_or_else(|| json!({}));
+    if let Some(patch) = id_type_patch.as_ref() {
+        let mut current: HashMap<String, String> =
+            serde_json::from_value(before_overrides.clone()).unwrap_or_default();
+        for (media_type, value) in patch {
+            match value {
+                Some(id_type) => {
+                    current.insert(media_type.clone(), id_type.clone());
+                }
+                None => {
+                    current.remove(media_type);
+                }
+            }
+        }
+        if current.is_empty() {
+            sqlx::query("DELETE FROM provider_id_type_overrides WHERE provider_id = $1")
+                .bind(&provider_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(ApiError::internal)?;
+        } else {
+            sqlx::query(
+                r#"
+                INSERT INTO provider_id_type_overrides (provider_id, overrides)
+                VALUES ($1, $2)
+                ON CONFLICT (provider_id) DO UPDATE
+                SET overrides = EXCLUDED.overrides, updated_at = now()
+                "#,
+            )
+            .bind(&provider_id)
+            .bind(json!(current))
+            .execute(&mut *tx)
+            .await
+            .map_err(ApiError::internal)?;
+        }
+    }
     audit_admin(
         &mut tx,
         &context,
@@ -735,6 +812,7 @@ async fn update_provider(
                 "base_url": existing.base_url,
                 "rights_source": existing.rights_source,
                 "rights_url": existing.rights_url,
+                "id_types": before_overrides,
             },
             "after": {
                 "name": updated.name,
@@ -743,6 +821,7 @@ async fn update_provider(
                 "base_url": updated.base_url,
                 "rights_source": updated.rights_source,
                 "rights_url": updated.rights_url,
+                "id_types": id_type_patch,
             },
         }),
         client_ip.0,
@@ -750,6 +829,13 @@ async fn update_provider(
     .await?;
     tx.commit().await.map_err(ApiError::internal)?;
 
+    let definitions_after = load_effective_providers(&state.pool)
+        .await
+        .map_err(ApiError::internal)?;
+    let meta = definitions_after
+        .iter()
+        .find(|provider| provider.id == provider_id)
+        .ok_or_else(provider_not_found)?;
     Ok(Json(AdminProvider {
         id: meta.id.clone(),
         name: updated.name.clone(),
@@ -765,6 +851,17 @@ async fn update_provider(
         supports_admin_mappings: meta.supports_admin_mappings,
         external_audio_switch: meta.external_audio_switch,
         adapter: meta.adapter.clone(),
+        id_types: meta
+            .id_types
+            .iter()
+            .filter_map(|(media_type, values)| {
+                values
+                    .first()
+                    .map(|value| (media_type.clone(), value.clone()))
+            })
+            .collect(),
+        default_id_types: meta.default_id_types.clone(),
+        id_type_overrides: meta.id_type_overrides.clone(),
     }))
 }
 

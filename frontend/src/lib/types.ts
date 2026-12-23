@@ -247,6 +247,9 @@ export interface AdminProvider extends ProviderInfo {
   base_url?: string | null
   rights_source?: string | null
   supports_admin_mappings?: boolean
+  id_types?: Record<string, string>
+  default_id_types?: Record<string, string>
+  id_type_overrides?: Record<string, string>
 }
 
 export interface Mapping {

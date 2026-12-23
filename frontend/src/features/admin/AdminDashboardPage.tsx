@@ -52,7 +52,11 @@ interface ProviderDraft {
   priority: number | string
   base_url: string
   rights_source: string
+  id_types: Record<string, string>
 }
+
+const CATALOG_ID_TYPE = 'catalog'
+const SUPPORTED_ID_TYPES = ['mal', 'imdb', 'tmdb', 'anilist', 'tvdb', 'anidb', 'simkl'] as const
 
 interface UserFormState {
   username: string
@@ -127,6 +131,7 @@ export default function AdminDashboardPage() {
   const [auditAction, setAuditAction] = createSignal('')
 
   const [confirmOpen, setConfirmOpen] = createSignal(false)
+  const [confirmTitle, setConfirmTitle] = createSignal('')
   const [confirmMessage, setConfirmMessage] = createSignal('')
   const [confirmAction, setConfirmAction] = createSignal<(() => Promise<void>) | null>(null)
 
@@ -216,6 +221,22 @@ export default function AdminDashboardPage() {
     }
   }
 
+  function providerDraftFrom(p: AdminProvider): ProviderDraft {
+    const idTypes: Record<string, string> = {}
+    for (const media of Object.keys(p.id_types ?? {})) {
+      const override = p.id_type_overrides?.[media]
+      idTypes[media] = override && (SUPPORTED_ID_TYPES as readonly string[]).includes(override) ? override : CATALOG_ID_TYPE
+    }
+    return {
+      name: p.name,
+      enabled: p.enabled,
+      priority: p.priority,
+      base_url: p.base_url ?? '',
+      rights_source: p.rights_source ?? '',
+      id_types: idTypes,
+    }
+  }
+
   function applyProvidersResponse(response: AdminProvidersResponse): void {
     const nextProviders = response.items ?? []
     setProviders(nextProviders)
@@ -228,15 +249,7 @@ export default function AdminDashboardPage() {
     })
     if (response.catalog) setCatalogStatus(response.catalog)
     const drafts: Record<string, ProviderDraft> = {}
-    for (const p of nextProviders) {
-      drafts[p.id] = {
-        name: p.name,
-        enabled: p.enabled,
-        priority: p.priority,
-        base_url: p.base_url ?? '',
-        rights_source: p.rights_source ?? '',
-      }
-    }
+    for (const p of nextProviders) drafts[p.id] = providerDraftFrom(p)
     setProviderDrafts(drafts)
   }
 
@@ -273,6 +286,7 @@ export default function AdminDashboardPage() {
           setCatalogSyncing(false)
         }
       },
+      t('admin.providers.catalogSyncWarningTitle'),
     )
   }
 
@@ -318,7 +332,8 @@ export default function AdminDashboardPage() {
     }
   }
 
-  function askConfirm(message: string, action: () => Promise<void>): void {
+  function askConfirm(message: string, action: () => Promise<void>, title = ''): void {
+    setConfirmTitle(title)
     setConfirmMessage(message)
     setConfirmAction(() => action)
     setConfirmOpen(true)
@@ -419,6 +434,28 @@ export default function AdminDashboardPage() {
     })
   }
 
+  function updateProviderIdType(id: string, mediaType: string, value: string): void {
+    setProviderDrafts((current) => {
+      const existing = current[id]
+      if (!existing) return current
+      return {
+        ...current,
+        [id]: { ...existing, id_types: { ...existing.id_types, [mediaType]: value } },
+      }
+    })
+  }
+
+  function idTypeOptionsFor(provider: AdminProvider, mediaType: string) {
+    const defaultIdType = provider.default_id_types?.[mediaType]
+    const defaultTitle = defaultIdType
+      ? `${t('admin.providers.idTypeDefault')} (${defaultIdType.toUpperCase()})`
+      : t('admin.providers.idTypeDefault')
+    return [
+      { value: CATALOG_ID_TYPE, title: defaultTitle },
+      ...SUPPORTED_ID_TYPES.map((value) => ({ value, title: value.toUpperCase() })),
+    ]
+  }
+
   async function saveProvider(provider: AdminProvider): Promise<void> {
     const draft = providerDrafts()[provider.id]
     if (!draft) return
@@ -428,23 +465,22 @@ export default function AdminDashboardPage() {
     }
     setProviderSaving(provider.id)
     try {
+      const idTypes: Record<string, string | null> = {}
+      for (const [media, value] of Object.entries(draft.id_types ?? {})) {
+        idTypes[media] = value === CATALOG_ID_TYPE ? null : value
+      }
       const updated = await api.patch<AdminProvider>(`/admin/providers/${provider.id}`, {
         name: draft.name.trim(),
         enabled: draft.enabled,
         priority: Number(draft.priority),
         base_url: draft.base_url.trim(),
         rights_source: draft.rights_source.trim(),
+        ...(Object.keys(idTypes).length > 0 ? { id_types: idTypes } : {}),
       })
       setProviders((current) => current.map((p) => (p.id === provider.id ? updated : p)))
       setProviderDrafts((current) => ({
         ...current,
-        [provider.id]: {
-          name: updated.name,
-          enabled: updated.enabled,
-          priority: updated.priority,
-          base_url: updated.base_url ?? '',
-          rights_source: updated.rights_source ?? draft.rights_source,
-        },
+        [provider.id]: providerDraftFrom(updated),
       }))
       ui.notify(t('admin.providers.saved'), 'success')
     } catch (err) {
@@ -1119,6 +1155,27 @@ export default function AdminDashboardPage() {
                             {t('admin.providers.save')}
                           </Button>
                         </div>
+                        <Show when={Object.keys(provider.id_types ?? {}).length > 0}>
+                          <div class="fx-provider-id-types d-flex flex-wrap align-start ga-3 mt-3">
+                            <For each={Object.keys(provider.id_types ?? {})}>
+                              {(mediaType) => (
+                                <Select
+                                  value={
+                                    providerDrafts()[provider.id]?.id_types?.[mediaType] ?? CATALOG_ID_TYPE
+                                  }
+                                  onChange={(value) =>
+                                    updateProviderIdType(provider.id, mediaType, String(value ?? CATALOG_ID_TYPE))
+                                  }
+                                  label={t('admin.providers.idTypeFor', { type: t(`type.${mediaType}`) })}
+                                  items={idTypeOptionsFor(provider, mediaType)}
+                                  density="compact"
+                                  hideDetails
+                                  class="fx-id-type-field"
+                                />
+                              )}
+                            </For>
+                          </div>
+                        </Show>
                       </Show>
                     </Card>
                   )}
@@ -1648,6 +1705,9 @@ export default function AdminDashboardPage() {
 
       <Dialog open={confirmOpen()} onOpenChange={setConfirmOpen} maxWidth={440}>
         <Card class="fx-glass-strong pa-5" disableRipple>
+          <Show when={confirmTitle()}>
+            <h3 class="text-subtitle-1 font-weight-bold mb-2">{confirmTitle()}</h3>
+          </Show>
           <p class="text-body-1">{confirmMessage()}</p>
           <div class="d-flex justify-end ga-2 mt-4">
             <Button variant="text" onClick={() => setConfirmOpen(false)}>

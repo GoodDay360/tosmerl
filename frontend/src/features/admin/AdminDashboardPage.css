@@ -18,6 +18,10 @@
   flex: 1 1 240px;
   min-width: 220px;
 }
+.fx-id-type-field {
+  flex: 1 1 160px;
+  min-width: 150px;
+}
 code {
   font-size: 0.8rem;
   color: rgb(var(--v-theme-subtext0));
@@ -106,6 +110,7 @@ code {
   .fx-provider-name-field,
   .fx-priority-field,
   .fx-base-url-field,
+  .fx-id-type-field,
   .fx-rights-field {
     flex: 0 0 auto !important;
     width: 100% !important;
