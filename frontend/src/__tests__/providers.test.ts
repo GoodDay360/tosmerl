@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   adapterAllowedOrigins,
@@ -342,6 +344,116 @@ describe('postMessage verification and provider parsing', () => {
       expect(captured).toEqual([{ source: 'bingeapi_player_command', command: 'seek', value: 42 }])
       expect(sendProviderCommand('bingeapi', target as unknown as Window, { name: 'play' })).toBe(false)
       expect(adapter.capabilities.progress).toBe(true)
+    } finally {
+      resetProviderRegistry()
+    }
+  })
+
+
+  it('parses migrated catalog rules for frameXTV, AniSrc and BingeAPI', () => {
+    const catalogPath = [resolve(process.cwd(), '../providers.json'), resolve(process.cwd(), 'providers.json')]
+      .find((candidate) => existsSync(candidate))
+    expect(catalogPath).toBeTruthy()
+    const catalog = JSON.parse(readFileSync(catalogPath!, 'utf8')) as {
+      version: number
+      providers: Record<
+        string,
+        {
+          title: string
+          priority: number
+          capabilities: ResolveSource['capabilities']
+          postmessage?: import('@/lib/types').PostMessageConfig
+        }
+      >
+    }
+    expect(catalog.version).toBeGreaterThanOrEqual(9)
+    const origins: Record<string, string> = {
+      framextv: 'https://framextv.app',
+      anisrc: 'https://anisrc.ru',
+      bingeapi: 'https://bingeapi.st',
+    }
+    const parseFor = (id: string, origin: string, state: AdapterParseState) => (data: unknown) =>
+      parseProviderMessage(
+        id,
+        { origin, source: iframeWindow, data },
+        iframeWindow,
+        [origin],
+        state,
+      )
+    try {
+      setRuntimeProviders(
+        Object.entries(origins).map(([id, origin]) => {
+          const entry = catalog.providers[id]
+          return {
+            id,
+            name: entry.title,
+            priority: entry.priority,
+            supported_types: id === 'anisrc' ? ['anime'] : ['movie', 'tv', 'anime'],
+            source_type: 'direct',
+            capabilities: entry.capabilities ?? {
+              progress: false,
+              seek: false,
+              resume: false,
+              subtitles: false,
+            },
+            allowed_origins: [origin],
+            postmessage: entry.postmessage,
+          }
+        }),
+      )
+
+      const frameState: AdapterParseState = {}
+      const frame = parseFor('framextv', origins.framextv, frameState)
+      expect(frame({ type: 'frameXTV:timeupdate', currentTime: 42.5, duration: 1440 })).toEqual({
+        type: 'player',
+        event: { event: 'time', position: 42.5, duration: 1440 },
+      })
+      expect(frame({ type: 'frameXTV:ended' })).toEqual({
+        type: 'player',
+        event: { event: 'ended', position: 1440, duration: 1440 },
+      })
+      expect(frame({ type: 'frameXTV:episodechange', mediaType: 'tv', id: '603', season: 2, episode: 3 })).toEqual({
+        type: 'source-change',
+        mediaType: 'tv',
+        externalId: '603',
+        season: 2,
+        episode: 3,
+      })
+
+      const aniState: AdapterParseState = {}
+      const ani = parseFor('anisrc', origins.anisrc, aniState)
+      expect(ani({ type: 'PLAYER_TITLE', title: 'Test Anime' })).toEqual({ type: 'ready' })
+      expect(
+        ani({
+          type: 'PLAYER_EVENT',
+          data: { player_status: 'playing', player_progress: 12, player_duration: 120 },
+        }),
+      ).toEqual({ type: 'player', event: { event: 'time', position: 12, duration: 120 } })
+      expect(
+        ani({
+          type: 'PLAYER_EVENT',
+          data: { player_status: 'paused', player_progress: 31, player_duration: 120 },
+        }),
+      ).toEqual({ type: 'player', event: { event: 'pause', position: 31, duration: 120 } })
+      expect(
+        ani({
+          type: 'PLAYER_EVENT',
+          data: { player_status: 'completed', player_progress: 120, player_duration: 120 },
+        }),
+      ).toEqual({ type: 'player', event: { event: 'ended', position: 120, duration: 120 } })
+
+      const bingeState: AdapterParseState = {}
+      const binge = parseFor('bingeapi', origins.bingeapi, bingeState)
+      expect(binge({ source: 'bingeapi_player', event: 'duration', info: 120 })).toEqual({ type: 'ready' })
+      expect(binge({ source: 'bingeapi_player', event: 'time', info: 30 })).toEqual({
+        type: 'player',
+        event: { event: 'time', position: 30, duration: 120 },
+      })
+      expect(binge({ source: 'bingeapi_player', event: 'pause', info: null })).toEqual({
+        type: 'player',
+        event: { event: 'pause', position: 30, duration: 120 },
+      })
+      expect(binge({ source: 'other', event: 'time', info: 10 })).toBeNull()
     } finally {
       resetProviderRegistry()
     }

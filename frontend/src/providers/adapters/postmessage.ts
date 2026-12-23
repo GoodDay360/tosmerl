@@ -1,4 +1,4 @@
-import type { PostMessageConfig } from '@/lib/types'
+import type { PostMessageConfig, PostMessageRule } from '@/lib/types'
 import type { AdapterParseState, ProviderInbound } from './types'
 import { makePlayerEvent, numeric, parseMessageData } from './types'
 
@@ -12,13 +12,70 @@ const KNOWN_EVENTS = new Set([
   'error',
   'ready',
   'ignore',
+  'source-change',
 ])
 
-function matchesConfig(row: Record<string, unknown>, config: PostMessageConfig): boolean {
-  const match = config.match
-  if (match === undefined) return true
-  if (!match || typeof match !== 'object' || Array.isArray(match)) return false
-  return Object.entries(match).every(([key, expected]) => row[key] === expected)
+function matchesObject(
+  row: Record<string, unknown>,
+  expected: Record<string, unknown> | undefined,
+): boolean {
+  if (expected === undefined) return true
+  if (!expected || typeof expected !== 'object' || Array.isArray(expected)) return false
+  return Object.entries(expected).every(([key, value]) => row[key] === value)
+}
+
+function readPath(row: Record<string, unknown>, path: string): unknown {
+  if (!path) return row
+  let current: unknown = row
+  for (const part of path.split('.')) {
+    if (!current || typeof current !== 'object' || Array.isArray(current)) return undefined
+    if (!(part in current)) return undefined
+    current = (current as Record<string, unknown>)[part]
+  }
+  return current
+}
+
+function readField(
+  row: Record<string, unknown>,
+  path: string,
+  payloadFallback: boolean,
+): unknown {
+  const value = readPath(row, path)
+  if (value !== undefined || !payloadFallback || path.includes('.')) return value
+  for (const containerKey of ['data', 'payload', 'detail']) {
+    const container = row[containerKey]
+    if (!container || typeof container !== 'object' || Array.isArray(container)) continue
+    const nested = readPath(container as Record<string, unknown>, path)
+    if (nested !== undefined) return nested
+  }
+  return undefined
+}
+
+function readNumeric(
+  row: Record<string, unknown>,
+  spec: string | string[] | undefined,
+  payloadFallback: boolean,
+): number | null {
+  if (spec === undefined) return null
+  for (const path of Array.isArray(spec) ? spec : [spec]) {
+    const value = numeric(readField(row, path, payloadFallback))
+    if (value !== null) return value
+  }
+  return null
+}
+
+function readString(
+  row: Record<string, unknown>,
+  spec: string | string[] | undefined,
+  payloadFallback: boolean,
+): string | null {
+  if (spec === undefined) return null
+  for (const path of Array.isArray(spec) ? spec : [spec]) {
+    const value = readField(row, path, payloadFallback)
+    if (typeof value === 'string' && value) return value
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value)
+  }
+  return null
 }
 
 function knownDuration(state: AdapterParseState): number {
@@ -26,16 +83,131 @@ function knownDuration(state: AdapterParseState): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0
 }
 
-export function parsePostMessageData(
-  config: PostMessageConfig | undefined,
-  data: unknown,
-  state: AdapterParseState = {},
-): ProviderInbound | null {
-  if (!config || typeof config !== 'object') return null
-  const row = parseMessageData(data)
-  if (!row) return null
-  if (!matchesConfig(row, config)) return null
+function ruleMatches(
+  row: Record<string, unknown>,
+  rule: PostMessageRule,
+  payloadFallback: boolean,
+): boolean {
+  if (!rule.when) return true
+  return Object.entries(rule.when).every(
+    ([path, expected]) => readField(row, path, payloadFallback) === expected,
+  )
+}
 
+function parseRule(
+  row: Record<string, unknown>,
+  rule: PostMessageRule,
+  state: AdapterParseState,
+  payloadFallback: boolean,
+): ProviderInbound | null {
+  const emit = rule.emit
+  if (typeof emit !== 'string' || !KNOWN_EVENTS.has(emit)) return null
+  if (emit === 'ignore') return null
+  if (emit === 'ready') return { type: 'ready' }
+  if (emit === 'error') {
+    const message =
+      (rule.message_field
+        ? readString(row, rule.message_field, payloadFallback)
+        : null) ??
+      (typeof row.message === 'string' ? row.message : null) ??
+      rule.message ??
+      ''
+    return { type: 'error', message }
+  }
+  if (emit === 'source-change') {
+    const mediaType = readString(row, rule.media_type, payloadFallback)
+    const externalId = readString(row, rule.external_id, payloadFallback)
+    const season = readNumeric(row, rule.season, payloadFallback)
+    const episode = readNumeric(row, rule.episode, payloadFallback)
+    return {
+      type: 'source-change',
+      mediaType: mediaType ?? undefined,
+      externalId: externalId ?? undefined,
+      season: season !== null ? Math.trunc(season) : undefined,
+      episode: episode !== null ? Math.trunc(episode) : undefined,
+    }
+  }
+  let duration = knownDuration(state)
+  if (rule.duration !== undefined) {
+    const parsed = readNumeric(row, rule.duration, payloadFallback)
+    if (parsed !== null && parsed > 0) {
+      state.lastDuration = parsed
+      duration = parsed
+    }
+  }
+  if (emit === 'duration') {
+    if (duration <= 0) return null
+    if ((state.lastPosition ?? 0) > 0) {
+      return makePlayerEvent('time', state.lastPosition ?? 0, duration) ?? { type: 'ready' }
+    }
+    return { type: 'ready' }
+  }
+  if (emit === 'ended') {
+    if (duration <= 0) return { type: 'ready' }
+    return makePlayerEvent('ended', duration, duration)
+  }
+
+  let position = state.lastPosition
+  if (rule.position !== undefined) {
+    const parsed = readNumeric(row, rule.position, payloadFallback)
+    if (parsed === null || parsed < 0) {
+      if (emit === 'time' || emit === 'seeked') return null
+    } else {
+      state.lastPosition = parsed
+      position = parsed
+    }
+  }
+  if (emit === 'time' || emit === 'seeked') {
+    if (position === undefined) return null
+    if (duration <= 0) return { type: 'ready' }
+    return makePlayerEvent(emit, position, duration)
+  }
+  if (emit === 'play' || emit === 'pause') {
+    if (duration <= 0) return { type: 'ready' }
+    return makePlayerEvent(emit, position ?? 0, duration)
+  }
+  return null
+}
+
+function parseRules(
+  config: PostMessageConfig,
+  row: Record<string, unknown>,
+  event: string,
+  state: AdapterParseState,
+): ProviderInbound | null {
+  const rules = config.rules
+  if (!Array.isArray(rules)) return null
+  const payloadFallback = config.payload_fallback === true
+  for (const rule of rules) {
+    if (!rule || typeof rule !== 'object' || rule.event !== event) continue
+    if (!ruleMatches(row, rule, payloadFallback)) continue
+    return parseRule(row, rule, state, payloadFallback)
+  }
+  return null
+}
+
+function eventNameOf(config: PostMessageConfig, row: Record<string, unknown>): string | null {
+  const fields =
+    Array.isArray(config.event_fields) && config.event_fields.length
+      ? config.event_fields
+      : [config.event_field ?? 'event']
+  for (const field of fields) {
+    if (typeof field !== 'string' || !field) continue
+    const raw = row[field]
+    if (typeof raw !== 'string' || !raw) continue
+    const prefix = typeof config.event_prefix === 'string' ? config.event_prefix : ''
+    if (prefix && raw.startsWith(prefix)) return raw.slice(prefix.length)
+    return raw
+  }
+  return null
+}
+
+function parseLegacyEvents(
+  config: PostMessageConfig,
+  row: Record<string, unknown>,
+  errorMessage: (info: unknown) => string,
+  state: AdapterParseState,
+): ProviderInbound | null {
   const eventField =
     typeof config.event_field === 'string' && config.event_field ? config.event_field : 'event'
   const rawEvent = row[eventField]
@@ -52,10 +224,9 @@ export function parsePostMessageData(
   if (mapped === 'ignore') return null
   if (mapped === 'ready') return { type: 'ready' }
   if (mapped === 'error') {
-    return {
-      type: 'error',
-      message: typeof info === 'string' ? info : typeof row.message === 'string' ? row.message : '',
-    }
+    const message =
+      typeof info === 'string' ? info : typeof row.message === 'string' ? row.message : ''
+    return { type: 'error', message: errorMessage(info) || message }
   }
   if (mapped === 'duration') {
     const duration = numeric(info)
@@ -85,6 +256,24 @@ export function parsePostMessageData(
     return { type: 'ready' }
   }
   return null
+}
+
+export function parsePostMessageData(
+  config: PostMessageConfig | undefined,
+  data: unknown,
+  state: AdapterParseState = {},
+): ProviderInbound | null {
+  if (!config || typeof config !== 'object') return null
+  const row = parseMessageData(data)
+  if (!row) return null
+  if (!matchesObject(row, config.match)) return null
+
+  if (Array.isArray(config.rules)) {
+    const event = eventNameOf(config, row)
+    if (!event) return null
+    return parseRules(config, row, event, state)
+  }
+  return parseLegacyEvents(config, row, () => '', state)
 }
 
 export function buildPostMessageCommand(

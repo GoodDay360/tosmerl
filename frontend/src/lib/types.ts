@@ -176,11 +176,32 @@ export interface PostMessageCommandConfig {
   value_field?: string
 }
 
+export type PostMessageValue = string | number | boolean | null
+
+export interface PostMessageRule {
+  event: string
+  when?: Record<string, PostMessageValue>
+  emit: PostMessageCanonicalEvent | 'source-change'
+  position?: string | string[]
+  duration?: string | string[]
+  message?: string
+  message_field?: string
+  media_type?: string
+  external_id?: string | string[]
+  season?: string
+  episode?: string
+}
+
 export interface PostMessageConfig {
   match?: Record<string, string | number | boolean>
   event_field?: string
+  event_fields?: string[]
+  event_prefix?: string
   data_field?: string
+  payload_fallback?: boolean
+  ready_on_load?: boolean
   events?: Record<string, PostMessageCanonicalEvent>
+  rules?: PostMessageRule[]
   commands?: Record<string, PostMessageCommandConfig>
 }
 

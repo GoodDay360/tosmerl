@@ -63,6 +63,12 @@ function builtinAdapter(id: string): ProviderAdapter | null {
 function runtimeAdapter(info: ProviderInfo): ProviderAdapter {
   const builtin = builtinAdapter(info.adapter ?? info.id) ?? builtinAdapter(info.id)
   const postmessage = info.postmessage
+  const hasPostMessageCommands = Boolean(
+    postmessage &&
+      postmessage.commands &&
+      typeof postmessage.commands === 'object' &&
+      Object.keys(postmessage.commands).length,
+  )
   return {
     id: info.id,
     name: info.name,
@@ -74,11 +80,11 @@ function runtimeAdapter(info: ProviderInfo): ProviderAdapter {
     sourceType: 'direct',
     allowedOrigins: info.allowed_origins?.length ? info.allowed_origins : (builtin?.allowedOrigins ?? []),
     externalAudioSwitch: info.external_audio_switch ?? builtin?.externalAudioSwitch,
-    readyOnLoad: builtin?.readyOnLoad,
+    readyOnLoad: postmessage?.ready_on_load ?? builtin?.readyOnLoad,
     buildEmbedUrl(source) {
       return source.url || builtin?.buildEmbedUrl(source) || null
     },
-    ...(postmessage
+    ...(hasPostMessageCommands && postmessage
       ? {
           buildCommandMessage(name: string, payload?: Record<string, unknown>) {
             return buildPostMessageCommand(postmessage, name, payload)

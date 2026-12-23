@@ -1,5 +1,5 @@
 {
-  "version": 8,
+  "version": 9,
   "providers": {
     "framextv": {
       "title": "frameXTV",
@@ -19,7 +19,189 @@
         "resume": true,
         "subtitles": true
       },
-      "priority": 10
+      "priority": 10,
+      "postmessage": {
+        "event_fields": [
+          "type",
+          "event",
+          "name"
+        ],
+        "event_prefix": "frameXTV:",
+        "payload_fallback": true,
+        "rules": [
+          {
+            "event": "ready",
+            "emit": "ready"
+          },
+          {
+            "event": "autoplay_preference",
+            "emit": "ready"
+          },
+          {
+            "event": "autoplay-preference",
+            "emit": "ready"
+          },
+          {
+            "event": "error",
+            "emit": "error",
+            "message_field": "message"
+          },
+          {
+            "event": "episodechange",
+            "emit": "source-change",
+            "season": "season",
+            "episode": "episode",
+            "external_id": [
+              "id",
+              "anilistId",
+              "tmdbId",
+              "externalId"
+            ],
+            "media_type": "mediaType"
+          },
+          {
+            "event": "episodeChange",
+            "emit": "source-change",
+            "season": "season",
+            "episode": "episode",
+            "external_id": [
+              "id",
+              "anilistId",
+              "tmdbId",
+              "externalId"
+            ],
+            "media_type": "mediaType"
+          },
+          {
+            "event": "timeupdate",
+            "emit": "time",
+            "position": [
+              "currentTime",
+              "current_time",
+              "position",
+              "seconds"
+            ],
+            "duration": [
+              "duration",
+              "total"
+            ]
+          },
+          {
+            "event": "time",
+            "emit": "time",
+            "position": [
+              "currentTime",
+              "current_time",
+              "position",
+              "seconds"
+            ],
+            "duration": [
+              "duration",
+              "total"
+            ]
+          },
+          {
+            "event": "play",
+            "emit": "play",
+            "position": [
+              "currentTime",
+              "current_time",
+              "position",
+              "seconds"
+            ],
+            "duration": [
+              "duration",
+              "total"
+            ]
+          },
+          {
+            "event": "playing",
+            "emit": "play",
+            "position": [
+              "currentTime",
+              "current_time",
+              "position",
+              "seconds"
+            ],
+            "duration": [
+              "duration",
+              "total"
+            ]
+          },
+          {
+            "event": "pause",
+            "emit": "pause",
+            "position": [
+              "currentTime",
+              "current_time",
+              "position",
+              "seconds"
+            ],
+            "duration": [
+              "duration",
+              "total"
+            ]
+          },
+          {
+            "event": "paused",
+            "emit": "pause",
+            "position": [
+              "currentTime",
+              "current_time",
+              "position",
+              "seconds"
+            ],
+            "duration": [
+              "duration",
+              "total"
+            ]
+          },
+          {
+            "event": "seeked",
+            "emit": "seeked",
+            "position": [
+              "currentTime",
+              "current_time",
+              "position",
+              "seconds"
+            ],
+            "duration": [
+              "duration",
+              "total"
+            ]
+          },
+          {
+            "event": "seek",
+            "emit": "seeked",
+            "position": [
+              "currentTime",
+              "current_time",
+              "position",
+              "seconds"
+            ],
+            "duration": [
+              "duration",
+              "total"
+            ]
+          },
+          {
+            "event": "ended",
+            "emit": "ended",
+            "duration": [
+              "duration",
+              "total"
+            ]
+          },
+          {
+            "event": "end",
+            "emit": "ended",
+            "duration": [
+              "duration",
+              "total"
+            ]
+          }
+        ]
+      }
     },
     "anisrc": {
       "title": "AniSrc",
@@ -36,7 +218,119 @@
         "subtitles": true
       },
       "external_audio_switch": true,
-      "priority": 11
+      "priority": 11,
+      "postmessage": {
+        "event_field": "type",
+        "ready_on_load": true,
+        "rules": [
+          {
+            "event": "PLAYER_TITLE",
+            "emit": "ready"
+          },
+          {
+            "event": "TV_INFO",
+            "emit": "ready"
+          },
+          {
+            "event": "PLAYER_LOADER",
+            "emit": "ready"
+          },
+          {
+            "event": "PLAYER_UI",
+            "emit": "ready"
+          },
+          {
+            "event": "PLAYER_EVENT",
+            "when": {
+              "data.player_status": "completed"
+            },
+            "emit": "ended",
+            "duration": "data.player_duration"
+          },
+          {
+            "event": "PLAYER_EVENT",
+            "when": {
+              "data.player_status": "ended"
+            },
+            "emit": "ended",
+            "duration": "data.player_duration"
+          },
+          {
+            "event": "PLAYER_EVENT",
+            "when": {
+              "data.player_status": "seeked"
+            },
+            "emit": "seeked",
+            "position": "data.player_progress",
+            "duration": "data.player_duration"
+          },
+          {
+            "event": "PLAYER_EVENT",
+            "when": {
+              "data.player_status": "seek"
+            },
+            "emit": "seeked",
+            "position": "data.player_progress",
+            "duration": "data.player_duration"
+          },
+          {
+            "event": "PLAYER_EVENT",
+            "when": {
+              "data.player_status": "paused"
+            },
+            "emit": "pause",
+            "position": "data.player_progress",
+            "duration": "data.player_duration"
+          },
+          {
+            "event": "PLAYER_EVENT",
+            "when": {
+              "data.player_status": "pause"
+            },
+            "emit": "pause",
+            "position": "data.player_progress",
+            "duration": "data.player_duration"
+          },
+          {
+            "event": "PLAYER_EVENT",
+            "when": {
+              "data.player_status": "playing"
+            },
+            "emit": "time",
+            "position": "data.player_progress",
+            "duration": "data.player_duration"
+          },
+          {
+            "event": "PLAYER_EVENT",
+            "when": {
+              "data.player_status": "play"
+            },
+            "emit": "time",
+            "position": "data.player_progress",
+            "duration": "data.player_duration"
+          },
+          {
+            "event": "PLAYER_EVENT",
+            "when": {
+              "data.player_status": "buffering"
+            },
+            "emit": "ignore"
+          },
+          {
+            "event": "PLAYER_EVENT",
+            "when": {
+              "data.player_status": "waiting"
+            },
+            "emit": "ignore"
+          },
+          {
+            "event": "PLAYER_EVENT",
+            "emit": "time",
+            "position": "data.player_progress",
+            "duration": "data.player_duration"
+          }
+        ]
+      }
     },
     "aniembed": {
       "title": "AniEmbed",
@@ -112,15 +406,35 @@
           "source": "bingeapi_player"
         },
         "event_field": "event",
-        "data_field": "info",
-        "events": {
-          "play": "play",
-          "pause": "pause",
-          "ended": "ended",
-          "time": "time",
-          "duration": "duration",
-          "seek": "seeked"
-        },
+        "rules": [
+          {
+            "event": "play",
+            "emit": "play"
+          },
+          {
+            "event": "pause",
+            "emit": "pause"
+          },
+          {
+            "event": "ended",
+            "emit": "ended"
+          },
+          {
+            "event": "time",
+            "emit": "time",
+            "position": "info"
+          },
+          {
+            "event": "duration",
+            "emit": "duration",
+            "duration": "info"
+          },
+          {
+            "event": "seek",
+            "emit": "seeked",
+            "position": "info"
+          }
+        ],
         "commands": {
           "seek": {
             "message": {
@@ -179,70 +493,6 @@
         "subtitles": false
       },
       "priority": 16
-    },
-    "youtube": {
-      "title": "YouTube",
-      "capabilities": {
-        "progress": true,
-        "seek": true,
-        "resume": true,
-        "subtitles": false
-      },
-      "priority": 20,
-      "supported_types": [
-        "movie",
-        "tv",
-        "anime"
-      ],
-      "supports_admin_mappings": true
-    },
-    "vimeo": {
-      "title": "Vimeo",
-      "capabilities": {
-        "progress": true,
-        "seek": true,
-        "resume": true,
-        "subtitles": false
-      },
-      "priority": 30,
-      "supported_types": [
-        "movie",
-        "tv",
-        "anime"
-      ],
-      "supports_admin_mappings": true
-    },
-    "internet_archive": {
-      "title": "Internet Archive",
-      "capabilities": {
-        "progress": false,
-        "seek": false,
-        "resume": false,
-        "subtitles": false
-      },
-      "priority": 40,
-      "supported_types": [
-        "movie",
-        "tv",
-        "anime"
-      ],
-      "supports_admin_mappings": true
-    },
-    "personal_library": {
-      "title": "Personal Library",
-      "capabilities": {
-        "progress": true,
-        "seek": true,
-        "resume": true,
-        "subtitles": false
-      },
-      "priority": 50,
-      "supported_types": [
-        "movie",
-        "tv",
-        "anime"
-      ],
-      "supports_admin_mappings": true
     }
   }
 }
