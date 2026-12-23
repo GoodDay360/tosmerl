@@ -1,0 +1,9 @@
+@media (max-width: 599px) {
+  .fx-rail {
+    --fx-rail-card-width: 168px !important;
+  }
+}
+.fx-section-title {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}

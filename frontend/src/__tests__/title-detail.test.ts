@@ -1,13 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises } from '@vue/test-utils'
-import TitleDetailPage from '@/features/title/TitleDetailPage.vue'
+import { createComponent } from 'solid-js'
+import { fireEvent } from '@solidjs/testing-library'
+import TitleDetailPage from '@/features/title/TitleDetailPage'
 import { api } from '@/lib/http'
-import { createUiContext, mountWithVApp } from './ui-helpers'
+import { createUiContext, mountWithApp } from './ui-helpers'
 import en from '@/i18n/locales/en.json'
 
 vi.mock('@/lib/http', () => ({ api: { get: vi.fn() }, apiFetch: vi.fn() }))
 
 const mockedGet = vi.mocked(api.get)
+
+async function flushPromises(): Promise<void> {
+  for (let i = 0; i < 10; i++) await Promise.resolve()
+}
 
 function detail() {
   return {
@@ -51,14 +56,15 @@ describe('TitleDetailPage provider resolution and stale state', () => {
       return { items: [] }
     })
     const context = createUiContext('mocha', 'en')
-    const wrapper = await mountWithVApp(TitleDetailPage, context, {}, '/title/movie/53992')
+    const view = mountWithApp(() => createComponent(TitleDetailPage, {}), context, { path: '/title/movie/53992' })
     await flushPromises()
     await flushPromises()
-    expect(wrapper.text()).toContain(en.common.staleData)
-    expect(wrapper.text()).toContain(en.title.whereToWatch)
-    const link = wrapper.findAll('a').find((a) => a.text().includes('Netflix'))
-    expect(link?.attributes('href')).toBe('https://www.netflix.com/title/1')
-    expect(wrapper.text()).toContain('Personal Library')
+    expect(view.container.textContent).toContain(en.common.staleData)
+    expect(view.container.textContent).toContain(en.title.whereToWatch)
+    const link = [...view.container.querySelectorAll('a')].find((a) => a.textContent?.includes('Netflix'))
+    expect(link?.getAttribute('href')).toBe('https://www.netflix.com/title/1')
+    expect(view.container.textContent).toContain('Personal Library')
+    view.unmount()
   })
 
   it('does not render an available-on provider tray and the primary CTA opens watch', async () => {
@@ -86,16 +92,17 @@ describe('TitleDetailPage provider resolution and stale state', () => {
       return { items: [] }
     })
     const context = createUiContext('mocha', 'en')
-    const wrapper = await mountWithVApp(TitleDetailPage, context, {}, '/title/movie/53992')
+    const view = mountWithApp(() => createComponent(TitleDetailPage, {}), context, { path: '/title/movie/53992' })
     await flushPromises()
     await flushPromises()
-    expect(wrapper.findAll('.fx-provider-chip')).toHaveLength(0)
-    expect(wrapper.text()).not.toContain('Available on')
-    const primary = wrapper.find('.fx-cta-primary')
-    expect(primary.exists()).toBe(true)
-    await primary.trigger('click')
+    expect(view.container.querySelectorAll('.fx-provider-chip')).toHaveLength(0)
+    expect(view.container.textContent).not.toContain('Available on')
+    const primary = view.container.querySelector('.fx-cta-primary')
+    expect(primary).toBeTruthy()
+    fireEvent.click(primary!)
     await flushPromises()
-    expect(context.router.currentRoute.value.name).toBe('watch')
-    expect(context.router.currentRoute.value.query.provider).toBeUndefined()
+    expect(view.location?.pathname).toBe('/watch/movie/53992')
+    expect(view.location?.query.provider).toBeUndefined()
+    view.unmount()
   })
 })

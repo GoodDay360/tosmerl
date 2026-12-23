@@ -1,20 +1,20 @@
 import { defineConfig } from 'vitest/config'
-import vue from '@vitejs/plugin-vue'
-import vuetify from 'vite-plugin-vuetify'
+import solid from 'vite-plugin-solid'
 import { fileURLToPath, URL } from 'node:url'
 
 export default defineConfig({
-  plugins: [vue(), vuetify({ autoImport: true })],
+  plugins: [solid()],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
+    conditions: ['development', 'browser'],
   },
   test: {
     css: true,
-    server: { deps: { inline: ['vuetify'] } },
     environment: 'happy-dom',
     globals: true,
-    include: ['src/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
+    server: { deps: { inline: [/solid-js/, /@solidjs\/router/, /@kobalte/] } },
   },
 })

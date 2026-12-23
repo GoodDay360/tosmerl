@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises } from '@vue/test-utils'
-import AdminSimklPage from '@/features/admin/AdminSimklPage.vue'
+import { fireEvent, screen, waitFor } from '@solidjs/testing-library'
+import AdminSimklPage from '@/features/admin/AdminSimklPage'
 import { api } from '@/lib/http'
-import { createUiContext, mountWithVApp } from './ui-helpers'
+import { createUiContext, mountWithApp } from './ui-helpers'
 
 vi.mock('@/lib/http', () => ({
   api: { get: vi.fn(), post: vi.fn() },
@@ -28,24 +28,20 @@ describe('AdminSimklPage', () => {
 
   it('shows validation feedback instead of calling refresh for a non-numeric Simkl ID', async () => {
     const context = createUiContext('mocha', 'en')
-    const wrapper = await mountWithVApp(AdminSimklPage, context, {}, '/admin/simkl')
-    await flushPromises()
-    expect(wrapper.text()).toContain('Refresh one title')
-    const idInput = wrapper
-      .findAll('input[type="text"]')
-      .find((input) => input.element.closest('.v-input')?.textContent?.includes('Title ID'))
+    const view = mountWithApp(AdminSimklPage, context, { path: '/admin/simkl' })
+    await waitFor(() => expect(view.container.textContent).toContain('Refresh one title'))
+    const idInput = screen.getByLabelText('Title ID') as HTMLInputElement
     expect(idInput).toBeTruthy()
-    await idInput!.setValue('abc')
-    const refreshBtn = wrapper
-      .findAll('button')
+    fireEvent.input(idInput, { target: { value: 'abc' } })
+    const refreshBtn = screen
+      .getAllByRole('button')
       .find(
-        (b) =>
-          b.text().trim() === 'Refresh' && b.element.closest('.v-card')?.textContent?.includes('Refresh one title'),
+        (b) => b.textContent?.trim() === 'Refresh' && b.closest('.fx-card')?.textContent?.includes('Refresh one title'),
       )
     expect(refreshBtn).toBeTruthy()
-    await refreshBtn!.trigger('click')
-    await flushPromises()
+    fireEvent.click(refreshBtn!)
+    await waitFor(() => expect(view.container.textContent).toContain('Enter a numeric title ID.'))
     expect(mockedPost).not.toHaveBeenCalledWith('/admin/simkl/refresh', expect.anything())
-    expect(wrapper.text()).toContain('Enter a numeric title ID.')
+    view.unmount()
   })
 })

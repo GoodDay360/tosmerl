@@ -1,0 +1,50 @@
+.fx-browse-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.fx-filter-select {
+  min-width: 190px;
+  max-width: 230px;
+  flex: 1 1 190px;
+}
+@media (max-width: 959px) {
+  .fx-filter-icon {
+    display: none;
+  }
+}
+@media (max-width: 599px) {
+  .fx-browse-head {
+    align-items: stretch !important;
+  }
+  .fx-browse-toggle {
+    width: 100%;
+  }
+  .fx-browse-toggle .fx-btn {
+    flex: 1 1 0;
+  }
+  .fx-filter-bar {
+    align-items: stretch !important;
+    gap: 10px !important;
+  }
+  .fx-filter-icon {
+    display: none;
+  }
+  .fx-filter-select {
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+  }
+  .fx-airing-day {
+    flex: 1 1 0;
+  }
+  .fx-filter-refresh {
+    width: 100%;
+  }
+}
+
+.fx-load-more-sentinel {
+  width: 100%;
+  height: 1px;
+}

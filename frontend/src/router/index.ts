@@ -1,7 +1,3 @@
-import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
-import { appI18n, type MessageKey } from '@/i18n'
-import { useAuthStore } from '@/stores/auth'
-
 export function sanitizeRedirect(raw: unknown): string {
   if (typeof raw !== 'string') return '/'
   const value = raw.trim()
@@ -29,6 +25,64 @@ export type GuardTarget =
       query?: Record<string, string>
     }
   | true
+
+export interface RouteMeta {
+  [key: string]: unknown
+  public?: boolean
+  bare?: boolean
+  allowDuringPasswordChange?: boolean
+  admin?: boolean
+  titleKey?: string
+}
+
+export interface RouteInfo {
+  name: string
+  meta: RouteMeta
+}
+
+interface RouteRecord {
+  name: string
+  pattern: RegExp
+  meta: RouteMeta
+}
+
+const ROUTE_RECORDS: RouteRecord[] = [
+  {
+    name: 'login',
+    pattern: /^\/login\/?$/,
+    meta: { public: true, bare: true, titleKey: 'auth.title' },
+  },
+  {
+    name: 'change-password',
+    pattern: /^\/change-password\/?$/,
+    meta: { bare: true, allowDuringPasswordChange: true, titleKey: 'auth.forcedTitle' },
+  },
+  {
+    name: 'home',
+    pattern: /^\/(?:index\.html)?\/?$/,
+    meta: { titleKey: 'nav.home' },
+  },
+  { name: 'movies', pattern: /^\/movies\/?$/, meta: { titleKey: 'nav.movies' } },
+  { name: 'tv', pattern: /^\/tv\/?$/, meta: { titleKey: 'nav.tv' } },
+  { name: 'anime', pattern: /^\/anime\/?$/, meta: { titleKey: 'nav.anime' } },
+  { name: 'title', pattern: /^\/title\/[^/]+\/[^/]+\/?$/, meta: { titleKey: 'title.overview' } },
+  { name: 'watch', pattern: /^\/watch\/[^/]+\/[^/]+\/?$/, meta: { titleKey: 'watch.nowPlaying' } },
+  { name: 'dashboard', pattern: /^\/dashboard\/?$/, meta: { titleKey: 'dashboard.title' } },
+  { name: 'api-access', pattern: /^\/api-access\/?$/, meta: { titleKey: 'apiAccess.title' } },
+  { name: 'docs', pattern: /^\/docs\/?$/, meta: { titleKey: 'docs.title' } },
+  { name: 'admin', pattern: /^\/admin\/?$/, meta: { admin: true, titleKey: 'admin.title' } },
+  { name: 'admin-api', pattern: /^\/admin\/api\/?$/, meta: { admin: true, titleKey: 'admin.apiControls' } },
+  { name: 'admin-simkl', pattern: /^\/admin\/simkl\/?$/, meta: { admin: true, titleKey: 'admin.simkl' } },
+  { name: 'forbidden', pattern: /^\/forbidden\/?$/, meta: { titleKey: 'admin.forbiddenTitle' } },
+]
+
+export function matchRouteMeta(pathname: string): RouteInfo {
+  const normalized = pathname.replace(/\/+$/, '') || '/'
+  for (const record of ROUTE_RECORDS) {
+    if (record.pattern.test(normalized)) return { name: record.name, meta: record.meta }
+  }
+  return { name: 'not-found', meta: { titleKey: 'states.notFoundTitle' } }
+}
 
 export function resolveAuthNavigation(
   to: { name?: string | symbol | null; fullPath: string; meta: Record<string, unknown> },
@@ -61,132 +115,18 @@ export function resolveAuthNavigation(
   return true
 }
 
-const routes: RouteRecordRaw[] = [
-  {
-    path: '/login',
-    name: 'login',
-    component: () => import('@/features/auth/LoginPage.vue'),
-    meta: { public: true, bare: true, titleKey: 'auth.title' },
-  },
-  {
-    path: '/change-password',
-    name: 'change-password',
-    component: () => import('@/features/auth/ChangePasswordPage.vue'),
-    meta: { bare: true, allowDuringPasswordChange: true, titleKey: 'auth.forcedTitle' },
-  },
-  {
-    path: '/',
-    name: 'home',
-    component: () => import('@/features/home/HomePage.vue'),
-    meta: { titleKey: 'nav.home' },
-  },
-  {
-    path: '/movies',
-    name: 'movies',
-    component: () => import('@/features/catalog/BrowsePage.vue'),
-    props: { type: 'movie' },
-    meta: { titleKey: 'nav.movies' },
-  },
-  {
-    path: '/tv',
-    name: 'tv',
-    component: () => import('@/features/catalog/BrowsePage.vue'),
-    props: { type: 'tv' },
-    meta: { titleKey: 'nav.tv' },
-  },
-  {
-    path: '/anime',
-    name: 'anime',
-    component: () => import('@/features/catalog/BrowsePage.vue'),
-    props: { type: 'anime' },
-    meta: { titleKey: 'nav.anime' },
-  },
-  {
-    path: '/title/:type/:simklId',
-    name: 'title',
-    component: () => import('@/features/title/TitleDetailPage.vue'),
-    meta: { titleKey: 'title.overview' },
-  },
-  {
-    path: '/watch/:type/:simklId',
-    name: 'watch',
-    component: () => import('@/features/watch/WatchPage.vue'),
-    meta: { titleKey: 'watch.nowPlaying' },
-  },
-  {
-    path: '/dashboard',
-    name: 'dashboard',
-    component: () => import('@/features/dashboard/UserDashboardPage.vue'),
-    meta: { titleKey: 'dashboard.title' },
-  },
-  {
-    path: '/api-access',
-    name: 'api-access',
-    component: () => import('@/features/api/UserApiPage.vue'),
-    meta: { titleKey: 'apiAccess.title' },
-  },
-  {
-    path: '/docs',
-    name: 'docs',
-    component: () => import('@/features/docs/DocsPage.vue'),
-    meta: { titleKey: 'docs.title' },
-  },
-  {
-    path: '/admin',
-    name: 'admin',
-    component: () => import('@/features/admin/AdminDashboardPage.vue'),
-    meta: { admin: true, titleKey: 'admin.title' },
-  },
-  {
-    path: '/admin/api',
-    name: 'admin-api',
-    component: () => import('@/features/admin/AdminApiControlsPage.vue'),
-    meta: { admin: true, titleKey: 'admin.apiControls' },
-  },
-  {
-    path: '/admin/simkl',
-    name: 'admin-simkl',
-    component: () => import('@/features/admin/AdminSimklPage.vue'),
-    meta: { admin: true, titleKey: 'admin.simkl' },
-  },
-  {
-    path: '/forbidden',
-    name: 'forbidden',
-    component: () => import('@/features/auth/ForbiddenPage.vue'),
-    meta: { titleKey: 'admin.forbiddenTitle' },
-  },
-  {
-    path: '/:pathMatch(.*)*',
-    name: 'not-found',
-    component: () => import('@/features/auth/NotFoundPage.vue'),
-    meta: { titleKey: 'states.notFoundTitle' },
-  },
-]
+const TARGET_PATHS: Record<string, string> = {
+  login: '/login',
+  'change-password': '/change-password',
+  forbidden: '/forbidden',
+  home: '/',
+}
 
-const router = createRouter({
-  history: createWebHistory(),
-  routes,
-  scrollBehavior(_to, _from, savedPosition) {
-    return savedPosition ?? { top: 0 }
-  },
-})
-
-router.beforeEach(async (to) => {
-  const auth = useAuthStore()
-  await auth.bootstrap()
-  const target = resolveAuthNavigation(to, {
-    authenticated: auth.authenticated,
-    mustChangePassword: auth.mustChangePassword,
-    isAdmin: auth.isAdmin,
-  })
-  if (target === true) return true
-  return target
-})
-
-router.afterEach((to) => {
-  const key = to.meta.titleKey
-  const pageTitle = typeof key === 'string' ? appI18n.global.t(key as MessageKey) : ''
-  document.title = pageTitle ? `${pageTitle} | TosMerl` : 'TosMerl'
-})
-
-export default router
+export function navigationTargetToPath(target: GuardTarget): string | null {
+  if (target === true) return null
+  const path = TARGET_PATHS[target.name] ?? '/'
+  const query = new URLSearchParams()
+  for (const [key, value] of Object.entries(target.query ?? {})) query.set(key, value)
+  const qs = query.toString()
+  return qs ? `${path}?${qs}` : path
+}

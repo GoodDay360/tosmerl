@@ -1,0 +1,25 @@
+.fx-card-skeleton {
+  border: 1px solid rgba(var(--v-theme-overlay0), 0.24);
+  background: rgb(var(--v-theme-surface));
+  border-radius: 10px;
+}
+.fx-card-skeleton-media {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  border-radius: 10px 10px 0 0;
+}
+.fx-card-skeleton-body {
+  padding: 10px 6px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fx-card-skeleton-line {
+  width: 82%;
+  height: 13px;
+  border-radius: 6px;
+}
+.fx-card-skeleton-line-sm {
+  width: 46%;
+  height: 10px;
+}

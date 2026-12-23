@@ -1,12 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import {
-  applyFlavorToDocument,
-  buildVuetifyTheme,
-  contrastRatio,
-  FLAVOR_KEYS,
-  getStoredFlavor,
-  persistFlavor,
-} from '@/theme'
+import { applyFlavorToDocument, buildTheme, contrastRatio, FLAVOR_KEYS, getStoredFlavor, persistFlavor } from '@/theme'
 import { getStoredLocale, persistLocale } from '@/i18n'
 
 describe('theme and locale persistence', () => {
@@ -50,7 +43,7 @@ describe('theme and locale persistence', () => {
 describe('Catppuccin theme contrast', () => {
   it('uses explicit on-colors that reach 4.5:1 for semantic roles in all 4 flavors', () => {
     for (const key of FLAVOR_KEYS) {
-      const theme = buildVuetifyTheme(key)
+      const theme = buildTheme(key)
       const colors = theme.colors as Record<string, string>
       for (const role of ['primary', 'secondary', 'accent', 'error', 'info', 'success', 'warning']) {
         const ratio = contrastRatio(colors[role], colors[`on-${role}`])

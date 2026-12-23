@@ -1,0 +1,47 @@
+.fx-footbar {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 35;
+  background: rgba(var(--v-theme-mantle), 0.88);
+  border-top: 1px solid rgba(var(--v-theme-overlay0), 0.28);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  box-shadow: 0 -12px 32px rgba(var(--v-theme-crust), 0.35);
+  transform: translateY(105%);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform 0.25s ease,
+    opacity 0.25s ease;
+}
+.fx-footbar.is-visible {
+  transform: translateY(0);
+  opacity: 1;
+  pointer-events: auto;
+}
+.fx-footbar-inner {
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.fx-footbar-text {
+  color: rgb(var(--v-theme-subtext0));
+}
+.fx-footbar-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: rgb(var(--v-theme-primary));
+  font-weight: 600;
+  text-decoration: none;
+}
+.fx-footbar-link:hover,
+.fx-footbar-link:focus-visible {
+  text-decoration: underline;
+}
+@media (max-width: 959px) {
+  .fx-footbar.fx-footbar--docked {
+    bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+  }
+}

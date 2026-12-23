@@ -1,0 +1,6 @@
+.fx-favorite-btn {
+  transition: transform 0.15s ease;
+}
+.fx-favorite-btn:active {
+  transform: scale(0.92);
+}

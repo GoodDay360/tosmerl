@@ -1,18 +1,59 @@
-import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { createStore } from 'solid-js/store'
 
-export const useUiStore = defineStore('ui', () => {
-  const snackbar = ref(false)
-  const message = ref('')
-  const color = ref<'success' | 'error' | 'info'>('info')
-  const timeout = ref(3500)
+export type SnackbarKind = 'success' | 'error' | 'info'
 
-  function notify(text: string, kind: 'success' | 'error' | 'info' = 'info', duration = 3500): void {
-    message.value = text
-    color.value = kind
-    timeout.value = duration
-    snackbar.value = true
-  }
+interface UiState {
+  snackbar: boolean
+  message: string
+  color: SnackbarKind
+  timeout: number
+}
 
-  return { snackbar, message, color, timeout, notify }
+const [state, setState] = createStore<UiState>({
+  snackbar: false,
+  message: '',
+  color: 'info',
+  timeout: 3500,
 })
+
+let timer: ReturnType<typeof setTimeout> | null = null
+
+function clearTimer(): void {
+  if (timer) clearTimeout(timer)
+  timer = null
+}
+
+const uiStore = {
+  get snackbar() {
+    return state.snackbar
+  },
+  get message() {
+    return state.message
+  },
+  get color() {
+    return state.color
+  },
+  get timeout() {
+    return state.timeout
+  },
+  notify(text: string, kind: SnackbarKind = 'info', duration = 3500): void {
+    clearTimer()
+    setState({ snackbar: true, message: text, color: kind, timeout: duration })
+    timer = setTimeout(() => {
+      setState('snackbar', false)
+      timer = null
+    }, duration)
+  },
+  close(): void {
+    clearTimer()
+    setState('snackbar', false)
+  },
+  reset(): void {
+    clearTimer()
+    setState({ snackbar: false, message: '', color: 'info', timeout: 3500 })
+  },
+}
+
+export function useUiStore() {
+  return uiStore
+}

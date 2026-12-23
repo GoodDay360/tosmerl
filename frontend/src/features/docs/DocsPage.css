@@ -1,0 +1,105 @@
+.fx-docs-code {
+  font-size: 12px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(var(--v-theme-surface0), 0.65);
+  color: rgb(var(--v-theme-text));
+  word-break: break-all;
+}
+.fx-endpoint-row {
+  background: rgba(var(--v-theme-surface), 0.55);
+  border: 1px solid rgba(var(--v-theme-overlay0), 0.22);
+  border-radius: 14px;
+}
+.fx-sample {
+  max-height: 260px;
+}
+.fx-sample-details {
+  border: 1px solid rgba(var(--v-theme-overlay0), 0.22);
+  border-radius: 10px;
+  background: rgba(var(--v-theme-surface0), 0.3);
+  overflow: hidden;
+}
+.fx-sample-summary {
+  cursor: pointer;
+  padding: 8px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: rgb(var(--v-theme-subtext0));
+  user-select: none;
+}
+.fx-sample-summary:hover {
+  color: rgb(var(--v-theme-text));
+}
+.fx-sample-details[open] .fx-sample-summary {
+  border-bottom: 1px solid rgba(var(--v-theme-overlay0), 0.2);
+}
+.fx-sample-details .fx-docs-pre {
+  border: 0;
+  border-radius: 0;
+  max-height: 260px;
+}
+.fx-docs-pre {
+  max-height: 460px;
+  overflow: auto;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(var(--v-theme-surface0), 0.55);
+  border: 1px solid rgba(var(--v-theme-overlay0), 0.2);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: rgb(var(--v-theme-subtext0));
+}
+.fx-docs-heading {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.fx-docs-heading h1 {
+  overflow-wrap: anywhere;
+}
+.fx-docs-heading .fx-btn {
+  flex: 0 0 auto;
+}
+.fx-guide-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.fx-guide-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  line-height: 1.55;
+}
+.fx-guide-num {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+@media (max-width: 599px) {
+  .fx-docs-header {
+    align-items: stretch !important;
+  }
+  .fx-docs-heading {
+    flex: 1 1 100%;
+  }
+  .fx-docs-heading h1 {
+    font-size: 1.5rem;
+    line-height: 1.25;
+  }
+  .fx-docs-open {
+    width: 100%;
+  }
+  .fx-docs-pre {
+    font-size: 11px;
+    padding: 8px 10px;
+  }
+  .fx-endpoint-row {
+    padding: 12px !important;
+  }
+}

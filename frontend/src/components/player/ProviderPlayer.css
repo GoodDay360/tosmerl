@@ -1,0 +1,16 @@
+.fx-player-frame {
+  aspect-ratio: 16 / 9;
+  background: rgb(var(--v-theme-crust));
+  border: 1px solid rgba(var(--v-theme-overlay0), 0.28);
+}
+.fx-player-iframe {
+  position: absolute;
+  inset: 0;
+}
+.fx-player-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(var(--v-theme-crust), 0.72);
+  backdrop-filter: blur(8px);
+  z-index: 2;
+}

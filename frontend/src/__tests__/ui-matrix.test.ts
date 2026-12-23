@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises } from '@vue/test-utils'
-import HomePage from '@/features/home/HomePage.vue'
-import { createUiContext, mountWithVApp } from './ui-helpers'
+import { createComponent } from 'solid-js'
+import HomePage from '@/features/home/HomePage'
+import { createUiContext, mountWithApp } from './ui-helpers'
 import type { FlavorKey } from '@/theme'
 import en from '@/i18n/locales/en.json'
 import km from '@/i18n/locales/km.json'
@@ -37,6 +37,10 @@ import { initAos, prefersReducedMotion, teardownAos } from '@/plugins/aos'
 
 let reduced = false
 
+async function flushPromises(): Promise<void> {
+  for (let i = 0; i < 10; i++) await Promise.resolve()
+}
+
 describe.each(['latte', 'frappe', 'macchiato', 'mocha'] as FlavorKey[])('UI renders in %s flavor', (flavor) => {
   beforeEach(() => {
     reduced = false
@@ -69,26 +73,29 @@ describe.each(['latte', 'frappe', 'macchiato', 'mocha'] as FlavorKey[])('UI rend
     const primaryText = locale === 'en' ? 'Trending movies' : km.home.trendingMovies
     const otherText = other === 'en' ? en.home.trendingMovies : km.home.trendingMovies
     expect(context.themes[flavor]).toBeTruthy()
-    expect(context.vuetify.theme.global.name.value).toBe(flavor)
+    expect(context.prefs.theme).toBe(flavor)
+    expect(context.prefs.resolvedFlavor).toBe(flavor)
+    expect(context.prefs.locale).toBe(locale)
+    expect(document.documentElement.getAttribute('data-flavor')).toBe(flavor)
     expect(document.documentElement.getAttribute('lang')).toBe(locale)
 
-    const wrapper = await mountWithVApp(HomePage, context)
+    const view = mountWithApp(() => createComponent(HomePage, {}), context)
     await flushPromises()
     await flushPromises()
 
-    expect(wrapper.find(`.v-theme--${flavor}`).exists()).toBe(true)
-    expect(wrapper.text()).toContain(primaryText)
-    expect(wrapper.text()).not.toContain(otherText)
-    expect(wrapper.text()).toContain('Matrix Test')
-    expect(wrapper.find('[data-aos]').exists()).toBe(true)
+    expect(document.documentElement.getAttribute('data-flavor')).toBe(flavor)
+    expect(view.container.textContent).toContain(primaryText)
+    expect(view.container.textContent).not.toContain(otherText)
+    expect(view.container.textContent).toContain('Matrix Test')
+    expect(view.container.querySelector('[data-aos]')).toBeTruthy()
 
     // Reduced motion: AOS never becomes active and content stays visible.
     reduced = true
     expect(prefersReducedMotion()).toBe(true)
     await initAos()
     expect(document.documentElement.classList.contains('aos-ready')).toBe(false)
-    expect(wrapper.text()).toContain('Matrix Test')
-    expect(wrapper.find('.animate__animated').exists()).toBe(false)
+    expect(view.container.textContent).toContain('Matrix Test')
+    expect(view.container.querySelector('.animate__animated')).toBeNull()
 
     // Motion enabled: AOS activates, adds ready class; teardown restores visible, class-free content.
     reduced = false
@@ -96,18 +103,19 @@ describe.each(['latte', 'frappe', 'macchiato', 'mocha'] as FlavorKey[])('UI rend
     expect(document.documentElement.classList.contains('aos-ready')).toBe(true)
     teardownAos()
     expect(document.documentElement.classList.contains('aos-ready')).toBe(false)
-    expect(wrapper.text()).toContain('Matrix Test')
-    expect(wrapper.find('.animate__animated').exists()).toBe(false)
+    expect(view.container.textContent).toContain('Matrix Test')
+    expect(view.container.querySelector('.animate__animated')).toBeNull()
 
     // Content stays visible when AOS never loads/initializes.
     expect(document.documentElement.classList.contains('aos-ready')).toBe(false)
-    expect(wrapper.text()).toContain('Matrix Test')
+    expect(view.container.textContent).toContain('Matrix Test')
 
-    wrapper.unmount()
+    view.unmount()
     expect(document.documentElement.getAttribute('lang')).toBe(locale)
     // Switching locale updates html lang through the shared helper.
     const context2 = createUiContext(flavor, other)
-    expect(context2.i18n.global.locale.value).toBe(other)
+    expect(context2.prefs.locale).toBe(other)
     expect(document.documentElement.getAttribute('lang')).toBe(other)
+    expect(document.documentElement.getAttribute('data-flavor')).toBe(flavor)
   })
 })

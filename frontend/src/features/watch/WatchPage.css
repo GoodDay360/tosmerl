@@ -1,0 +1,44 @@
+.fx-player-shell {
+  background: rgb(var(--v-theme-crust));
+  border-radius: 18px;
+  border: 1px solid rgba(var(--v-theme-overlay0), 0.28);
+  box-shadow: 0 24px 60px -24px rgba(var(--v-theme-crust), 0.9);
+}
+.fx-player-shell .fx-player-frame,
+.fx-player-shell .fx-direct-frame {
+  border: 0;
+  border-radius: 0;
+}
+.fx-player-loading {
+  aspect-ratio: 16 / 9;
+}
+.fx-episode-aside {
+  width: 100%;
+}
+@media (min-width: 1145px) {
+  .fx-episode-aside {
+    width: 320px;
+  }
+}
+.fx-watch-episodes {
+  max-height: 520px;
+}
+.fx-next-thumb {
+  width: 96px;
+  aspect-ratio: 16 / 9;
+  background: rgb(var(--v-theme-surface0));
+}
+.fx-watch-title {
+  max-width: 70vw;
+}
+@media (max-width: 599px) {
+  .fx-watch-episodes {
+    max-height: 420px;
+  }
+  .fx-next-card > .fx-btn {
+    width: 100%;
+  }
+  .fx-watch-title {
+    max-width: 100%;
+  }
+}

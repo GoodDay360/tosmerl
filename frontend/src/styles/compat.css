@@ -1,0 +1,381 @@
+/* Compatibility utilities kept from the previous Vuetify class vocabulary.
+   Colors resolve to the generated Catppuccin CSS variables (--v-theme-*). */
+
+/* Display & flex */
+.d-flex {
+  display: flex;
+}
+.d-inline-flex {
+  display: inline-flex;
+}
+.d-block {
+  display: block;
+}
+.d-inline-block {
+  display: inline-block;
+}
+.flex-column {
+  flex-direction: column;
+}
+.flex-wrap {
+  flex-wrap: wrap;
+}
+.flex-grow-0 {
+  flex-grow: 0;
+}
+.flex-grow-1 {
+  flex-grow: 1;
+}
+.flex-shrink-0 {
+  flex-shrink: 0;
+}
+.flex-col {
+  flex-direction: column;
+}
+.align-center {
+  align-items: center;
+}
+.align-start {
+  align-items: flex-start;
+}
+.align-end {
+  align-items: flex-end;
+}
+.align-stretch {
+  align-items: stretch;
+}
+.justify-center {
+  justify-content: center;
+}
+.justify-end {
+  justify-content: flex-end;
+}
+.justify-space-between {
+  justify-content: space-between;
+}
+.justify-between {
+  justify-content: space-between;
+}
+@media (min-width: 600px) {
+  .flex-sm-row {
+    flex-direction: row;
+  }
+}
+@media (min-width: 960px) {
+  .flex-md-row {
+    flex-direction: row;
+  }
+}
+@media (min-width: 1280px) {
+  .flex-lg-row {
+    flex-direction: row;
+  }
+}
+
+/* Grid gaps */
+.ga-1 {
+  gap: 4px;
+}
+.ga-2 {
+  gap: 8px;
+}
+.ga-3 {
+  gap: 12px;
+}
+.ga-4 {
+  gap: 16px;
+}
+.ga-5 {
+  gap: 20px;
+}
+.ga-6 {
+  gap: 24px;
+}
+.ga-7 {
+  gap: 28px;
+}
+.ga-8 {
+  gap: 32px;
+}
+
+/* Padding */
+.pa-2 {
+  padding: 8px;
+}
+.pa-3 {
+  padding: 12px;
+}
+.pa-4 {
+  padding: 16px;
+}
+.pa-5 {
+  padding: 20px;
+}
+.pa-6 {
+  padding: 24px;
+}
+.px-1 {
+  padding-inline: 4px;
+}
+.px-3 {
+  padding-inline: 12px;
+}
+.px-4 {
+  padding-inline: 16px;
+}
+.py-0 {
+  padding-block: 0;
+}
+.py-1 {
+  padding-block: 4px;
+}
+.py-2 {
+  padding-block: 8px;
+}
+.py-3 {
+  padding-block: 12px;
+}
+.py-4 {
+  padding-block: 16px;
+}
+.py-6 {
+  padding-block: 24px;
+}
+.py-10 {
+  padding-block: 40px;
+}
+.pt-1 {
+  padding-top: 4px;
+}
+.pt-2 {
+  padding-top: 8px;
+}
+.pt-4 {
+  padding-top: 16px;
+}
+.pt-6 {
+  padding-top: 24px;
+}
+.pt-7 {
+  padding-top: 28px;
+}
+.pb-1 {
+  padding-bottom: 4px;
+}
+.pb-3 {
+  padding-bottom: 12px;
+}
+.pb-7 {
+  padding-bottom: 28px;
+}
+.pb-8 {
+  padding-bottom: 32px;
+}
+.pb-10 {
+  padding-bottom: 40px;
+}
+.pl-3 {
+  padding-left: 12px;
+}
+.pr-1 {
+  padding-right: 4px;
+}
+.ma-3 {
+  margin: 12px;
+}
+.my-1 {
+  margin-block: 4px;
+}
+.my-4 {
+  margin-block: 16px;
+}
+.my-8 {
+  margin-block: 32px;
+}
+.mt-1 {
+  margin-top: 4px;
+}
+.mt-2 {
+  margin-top: 8px;
+}
+.mt-3 {
+  margin-top: 12px;
+}
+.mt-4 {
+  margin-top: 16px;
+}
+.mt-5 {
+  margin-top: 20px;
+}
+.mt-6 {
+  margin-top: 24px;
+}
+.mb-2 {
+  margin-bottom: 8px;
+}
+.mb-3 {
+  margin-bottom: 12px;
+}
+.mb-4 {
+  margin-bottom: 16px;
+}
+.mb-5 {
+  margin-bottom: 20px;
+}
+.mb-6 {
+  margin-bottom: 24px;
+}
+.ml-1 {
+  margin-left: 4px;
+}
+.ml-2 {
+  margin-left: 8px;
+}
+.mr-1 {
+  margin-right: 4px;
+}
+@media (min-width: 600px) {
+  .pa-sm-3 {
+    padding: 12px;
+  }
+  .pa-sm-4 {
+    padding: 16px;
+  }
+  .pa-sm-5 {
+    padding: 20px;
+  }
+  .pa-sm-6 {
+    padding: 24px;
+  }
+  .pa-sm-8 {
+    padding: 32px;
+  }
+  .px-sm-4 {
+    padding-inline: 16px;
+  }
+  .py-sm-6 {
+    padding-block: 24px;
+  }
+}
+@media (min-width: 960px) {
+  .pa-md-8 {
+    padding: 32px;
+  }
+}
+
+/* Typography helpers (matching Vuetify utility classes that actually existed) */
+.font-weight-bold {
+  font-weight: 700;
+}
+.font-weight-medium {
+  font-weight: 500;
+}
+.text-medium-emphasis {
+  color: rgba(var(--v-theme-on-background), 0.7);
+}
+.text-high-emphasis {
+  color: rgb(var(--v-theme-on-background));
+}
+.text-disabled {
+  color: rgba(var(--v-theme-on-background), 0.5);
+}
+.text-truncate {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.text-break {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.text-decoration-none {
+  text-decoration: none;
+}
+.text-center {
+  text-align: center;
+}
+.text-right {
+  text-align: right;
+}
+@media (min-width: 600px) {
+  .text-sm-right {
+    text-align: right;
+  }
+}
+
+/* Colors */
+.text-primary {
+  color: rgb(var(--v-theme-primary));
+}
+.text-secondary {
+  color: rgb(var(--v-theme-secondary));
+}
+.text-error {
+  color: rgb(var(--v-theme-error));
+}
+.text-warning {
+  color: rgb(var(--v-theme-warning));
+}
+.text-success {
+  color: rgb(var(--v-theme-success));
+}
+.text-info {
+  color: rgb(var(--v-theme-info));
+}
+.bg-primary {
+  background-color: rgb(var(--v-theme-primary));
+  color: rgb(var(--v-theme-on-primary));
+}
+.bg-transparent {
+  background-color: transparent;
+}
+.bg-surface {
+  background-color: rgb(var(--v-theme-surface));
+}
+
+/* Sizing & layout helpers */
+.w-full {
+  width: 100%;
+}
+.h-full {
+  height: 100%;
+}
+.min-w-0 {
+  min-width: 0;
+}
+.min-h-screen {
+  min-height: 100vh;
+}
+.position-relative {
+  position: relative;
+}
+.position-absolute {
+  position: absolute;
+}
+.overflow-hidden {
+  overflow: hidden;
+}
+.overflow-x-auto {
+  overflow-x: auto;
+}
+.overflow-y-auto {
+  overflow-y: auto;
+}
+.rounded-lg {
+  border-radius: 8px;
+}
+.rounded-xl {
+  border-radius: 12px;
+}
+.rounded-pill {
+  border-radius: 9999px;
+}
+.border-0 {
+  border: 0;
+}
+.elevation-0 {
+  box-shadow: none;
+}
+.ma-0 {
+  margin: 0;
+}

@@ -1,4 +1,4 @@
-import { createI18n, useI18n } from 'vue-i18n'
+import { createSignal } from 'solid-js'
 import en from './locales/en.json'
 import km from './locales/km.json'
 
@@ -53,22 +53,42 @@ export function applyDocumentLocale(locale: Locale): void {
   if (typeof document !== 'undefined') document.documentElement.setAttribute('lang', locale)
 }
 
-export function createAppI18n(initial: Locale = DEFAULT_LOCALE) {
-  applyDocumentLocale(initial)
-  return createI18n({
-    legacy: false,
-    locale: initial,
-    fallbackLocale: DEFAULT_LOCALE,
-    messages,
-    missingWarn: false,
-    fallbackWarn: false,
-  })
+const [locale, setLocaleSignal] = createSignal<Locale>(resolveInitialLocale(getStoredLocale()))
+export { locale }
+
+export function setLocale(value: Locale): void {
+  if (!isLocale(value)) return
+  setLocaleSignal(value)
+  applyDocumentLocale(value)
 }
 
-export type AppI18n = ReturnType<typeof createAppI18n>
+function lookup(dict: Record<string, unknown>, key: string): string | undefined {
+  let current: unknown = dict
+  for (const part of key.split('.')) {
+    if (!current || typeof current !== 'object') return undefined
+    current = (current as Record<string, unknown>)[part]
+  }
+  return typeof current === 'string' ? current : undefined
+}
 
-export const appI18n = createAppI18n(resolveInitialLocale(getStoredLocale()))
+export function t(key: MessageKey | string, params?: Record<string, unknown>): string {
+  const active = locale()
+  const template =
+    lookup(messages[active] as Record<string, unknown>, key) ??
+    lookup(messages[DEFAULT_LOCALE] as Record<string, unknown>, key) ??
+    key
+  if (!params) return template
+  return template.replace(/\{(\w+)\}/g, (match, name: string) =>
+    Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : match,
+  )
+}
 
 export function useTypedI18n() {
-  return useI18n<{ message: MessageSchema }, Locale>()
+  return { t, locale }
+}
+
+export const appI18n = {
+  t,
+  locale,
+  setLocale,
 }

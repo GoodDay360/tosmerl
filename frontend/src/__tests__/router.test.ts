@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { resolveAuthNavigation, sanitizeRedirect } from '@/router'
+import { matchRouteMeta, navigationTargetToPath, resolveAuthNavigation, sanitizeRedirect } from '@/router'
 
 describe('router auth guard', () => {
   const authed = { authenticated: true, mustChangePassword: false, isAdmin: false }
@@ -55,5 +55,22 @@ describe('router auth guard', () => {
     expect(
       resolveAuthNavigation({ name: 'admin', fullPath: '/admin', meta: { admin: true } }, { ...authed, isAdmin: true }),
     ).toBe(true)
+  })
+})
+
+describe('route metadata and target paths', () => {
+  it('matches route metadata for pages, params and fallback', () => {
+    expect(matchRouteMeta('/login')).toMatchObject({ name: 'login', meta: { public: true, bare: true } })
+    expect(matchRouteMeta('/title/movie/53992')).toMatchObject({ name: 'title', meta: { titleKey: 'title.overview' } })
+    expect(matchRouteMeta('/admin/api')).toMatchObject({ name: 'admin-api', meta: { admin: true } })
+    expect(matchRouteMeta('/missing/page')).toMatchObject({ name: 'not-found' })
+  })
+
+  it('builds navigation paths from guard targets', () => {
+    expect(navigationTargetToPath(true)).toBeNull()
+    expect(navigationTargetToPath({ name: 'home' })).toBe('/')
+    expect(navigationTargetToPath({ name: 'login', query: { redirect: '/movies?genre=action' } })).toBe(
+      '/login?redirect=%2Fmovies%3Fgenre%3Daction',
+    )
   })
 })

@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
-import { nextTick } from 'vue'
-import SearchDialog from '@/features/search/SearchDialog.vue'
+import { createComponent } from 'solid-js'
+import { fireEvent, screen } from '@solidjs/testing-library'
+import SearchDialog from '@/features/search/SearchDialog'
 import { api } from '@/lib/http'
-import { createUiContext } from './ui-helpers'
+import { createUiContext, mountWithApp } from './ui-helpers'
 
 vi.mock('@/lib/http', () => ({ api: { get: vi.fn() } }))
 
@@ -19,21 +19,17 @@ function titleCard(title: string) {
   }
 }
 
+async function flushMicrotasks(): Promise<void> {
+  for (let i = 0; i < 8; i++) await Promise.resolve()
+}
+
 async function mountDialog() {
   const context = createUiContext('mocha', 'en')
-  await context.router.push('/')
-  await context.router.isReady()
-  const wrapper = mount(SearchDialog, {
-    props: { modelValue: true },
-    attachTo: document.body,
-    global: {
-      plugins: [context.pinia, context.i18n, context.vuetify, context.router],
-      stubs: { teleport: true },
-    },
+  const view = mountWithApp(() => createComponent(SearchDialog, { open: true, onOpenChange: () => {} }), context, {
+    path: '/',
   })
-  await nextTick()
-  await flushPromises()
-  return wrapper
+  await flushMicrotasks()
+  return view
 }
 
 describe('SearchDialog', () => {
@@ -60,19 +56,20 @@ describe('SearchDialog', () => {
 
   it('shows stale-data note for stale search results', async () => {
     mockedGet.mockResolvedValue({ items: [titleCard('Matrix Reloaded')], stale: true })
-    const wrapper = await mountDialog()
-    const input = wrapper.find('input')
-    await input.setValue('Matrix')
+    const view = await mountDialog()
+    const input = screen.getByRole('textbox') as HTMLInputElement
+    fireEvent.input(input, { target: { value: 'Matrix' } })
+    await Promise.resolve()
     await vi.advanceTimersByTimeAsync(400)
-    await flushPromises()
+    await flushMicrotasks()
     expect(mockedGet).toHaveBeenCalledWith(
       '/search',
       expect.objectContaining({ q: 'Matrix', page: 1 }),
       expect.any(AbortSignal),
     )
-    expect(wrapper.text()).toContain('Showing cached data that may be out of date.')
-    expect(wrapper.text()).toContain('Matrix Reloaded')
-    wrapper.unmount()
+    expect(document.body.textContent).toContain('Showing cached data that may be out of date.')
+    expect(document.body.textContent).toContain('Matrix Reloaded')
+    view.unmount()
   })
 
   it('ignores an outdated response that resolves after a newer query (abort race guard)', async () => {
@@ -86,21 +83,23 @@ describe('SearchDialog', () => {
       }
       return Promise.resolve({ items: [titleCard('Second Result')], stale: false })
     })
-    const wrapper = await mountDialog()
-    const input = wrapper.find('input')
-    await input.setValue('first')
+    const view = await mountDialog()
+    const input = screen.getByRole('textbox') as HTMLInputElement
+    fireEvent.input(input, { target: { value: 'first' } })
+    await Promise.resolve()
     await vi.advanceTimersByTimeAsync(400)
     expect(mockedGet).toHaveBeenCalledTimes(1)
 
-    await input.setValue('second')
+    fireEvent.input(input, { target: { value: 'second' } })
+    await Promise.resolve()
     await vi.advanceTimersByTimeAsync(400)
-    await flushPromises()
-    expect(wrapper.text()).toContain('Second Result')
+    await flushMicrotasks()
+    expect(document.body.textContent).toContain('Second Result')
 
     resolveFirst?.({ items: [titleCard('First Result')], stale: false })
-    await flushPromises()
-    expect(wrapper.text()).toContain('Second Result')
-    expect(wrapper.text()).not.toContain('First Result')
-    wrapper.unmount()
+    await flushMicrotasks()
+    expect(document.body.textContent).toContain('Second Result')
+    expect(document.body.textContent).not.toContain('First Result')
+    view.unmount()
   })
 })

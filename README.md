@@ -7,7 +7,7 @@ proxy or rehost posters.
 
 ## Stack
 
-- Frontend: Vue 3, TypeScript, Vite, Vuetify, Tailwind CSS, Pinia, Vue Router, vue-i18n, AOS,
+- Frontend: SolidJS, TypeScript, Vite, Kobalte, Tailwind CSS, @solidjs/router, AOS,
   Animate.css, vite-plugin-webfont-dl, plus an installable PWA shell (web app manifest and a
   precaching service worker generated at build time)
 - Backend: Rust, Axum, SQLx, clap, REST API
@@ -22,7 +22,7 @@ PostgreSQL natively for its jobs.
 ## Repository layout
 
 ```text
-/frontend    Vue 3 app, TypeScript, its own package.json and .env.example
+/frontend    SolidJS app, TypeScript, its own package.json and .env.example
 /backend     Rust server, migrations, .sqlx, its own .env.example
 /docs        Setup guides, environment reference, external API guide, OpenAPI 3.1 file
 /scripts     PowerShell and Bash setup/dev/build scripts

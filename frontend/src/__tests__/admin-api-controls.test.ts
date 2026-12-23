@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises } from '@vue/test-utils'
-import AdminApiControlsPage from '@/features/admin/AdminApiControlsPage.vue'
+import { fireEvent, screen, waitFor } from '@solidjs/testing-library'
+import AdminApiControlsPage from '@/features/admin/AdminApiControlsPage'
 import { api } from '@/lib/http'
-import { createUiContext, mountWithVApp } from './ui-helpers'
+import { createUiContext, mountWithApp } from './ui-helpers'
 
 vi.mock('@/lib/http', () => ({
   api: { get: vi.fn(), put: vi.fn(), delete: vi.fn() },
@@ -14,15 +14,6 @@ describe('AdminApiControlsPage', () => {
   beforeEach(() => {
     document.body.innerHTML = ''
     mockedGet.mockReset()
-    vi.stubGlobal('visualViewport', {
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      width: 1024,
-      height: 768,
-      offsetLeft: 0,
-      offsetTop: 0,
-      scale: 1,
-    })
   })
 
   it('loads more users and shows translated token statuses', async () => {
@@ -73,26 +64,25 @@ describe('AdminApiControlsPage', () => {
       return { items: [] }
     })
     const context = createUiContext('mocha', 'en')
-    const wrapper = await mountWithVApp(AdminApiControlsPage, context, {}, '/admin/api')
-    await flushPromises()
-    expect(wrapper.text()).toContain('viewer')
-    expect(wrapper.text()).toContain('Load more')
+    const view = mountWithApp(AdminApiControlsPage, context, { path: '/admin/api' })
+    await waitFor(() => expect(view.container.textContent).toContain('viewer'))
+    expect(view.container.textContent).toContain('Load more')
 
-    const loadMore = wrapper.findAll('button').find((b) => b.text().includes('Load more'))
-    await loadMore!.trigger('click')
-    await flushPromises()
+    const loadMore = screen.getAllByRole('button').find((b) => b.textContent?.includes('Load more'))
+    expect(loadMore).toBeTruthy()
+    fireEvent.click(loadMore!)
+    await waitFor(() => expect(view.container.textContent).toContain('second'))
     expect(mockedGet).toHaveBeenCalledWith('/admin/api-controls', expect.objectContaining({ page: 2, limit: 50 }))
-    expect(wrapper.text()).toContain('second')
 
-    const viewTokens = wrapper.findAll('button').find((b) => b.text().includes('View tokens'))
-    await viewTokens!.trigger('click')
-    await flushPromises()
-    await flushPromises()
+    const viewTokens = screen.getAllByRole('button').find((b) => b.textContent?.includes('View tokens'))
+    expect(viewTokens).toBeTruthy()
+    fireEvent.click(viewTokens!)
+    await waitFor(() => expect(document.body.textContent ?? '').toContain('Active token'))
     const dialogText = document.body.textContent ?? ''
     expect(dialogText).toContain('Active token')
     expect(dialogText).toContain('Revoked')
     expect(dialogText).toContain('Expired')
     expect(dialogText).not.toMatch(/\brevoked\b/)
-    wrapper.unmount()
+    view.unmount()
   })
 })

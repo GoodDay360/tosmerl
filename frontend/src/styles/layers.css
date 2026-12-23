@@ -1,8 +1,9 @@
-@layer theme, base, vuetify-core, vuetify-components, vuetify-overrides, vuetify-utilities, vuetify-final, components, utilities;
+@layer theme, base, components, utilities;
 
 @import 'tailwindcss/theme.css' layer(theme);
 @import 'tailwindcss/utilities.css' layer(utilities);
-@import 'vuetify/styles';
+@import './compat.css' layer(utilities);
+@import './ui.css' layer(components);
 @import './components.css' layer(components);
 @import './motion.css' layer(utilities);
 
@@ -28,8 +29,6 @@
 
 :root {
   --app-font-family: 'Noto Sans', 'Noto Sans Khmer', sans-serif;
-  --v-font-body: var(--app-font-family);
-  --v-font-heading: var(--app-font-family);
   --fx-wrap: 1600px;
   --fx-radius-card: 14px;
   --fx-radius-panel: 24px;
@@ -60,11 +59,9 @@ body {
   outline-offset: 2px;
 }
 
-/* Vuetify draws the focus ring on the outlined .v-field; the global outline on
-   the inner input would paint a second rectangle inside it. */
-.v-field input:focus-visible,
-.v-field textarea:focus-visible,
-.v-field select:focus-visible {
+.fx-field input:focus-visible,
+.fx-field textarea:focus-visible,
+.fx-field select:focus-visible {
   outline: none;
 }
 
@@ -73,6 +70,9 @@ body {
   *::before,
   *::after {
     box-sizing: border-box;
+  }
+  body {
+    line-height: 1.5;
   }
   h1,
   h2,
@@ -96,22 +96,22 @@ body {
   }
 }
 
-html[lang='km'] .v-btn,
-html[lang='km'] .v-chip,
-html[lang='km'] .v-label,
-html[lang='km'] .v-tab,
-html[lang='km'] .v-list-item-title {
+html[lang='km'] .fx-btn,
+html[lang='km'] .fx-chip,
+html[lang='km'] .fx-field-label,
+html[lang='km'] .fx-tab,
+html[lang='km'] .fx-list-item-title {
   letter-spacing: 0 !important;
   text-transform: none !important;
 }
 
-html[lang='km'] .v-btn {
+html[lang='km'] .fx-btn {
   min-height: 40px;
   height: auto;
   white-space: normal;
 }
 
-html[lang='km'] .v-field {
+html[lang='km'] .fx-field-control {
   height: auto;
   min-height: 56px;
 }
@@ -122,18 +122,8 @@ html[lang='km'] .text-body-1 {
   line-height: 1.75;
 }
 
-.v-btn__content {
+.fx-btn-content {
   gap: 0.4rem;
-}
-
-.v-ripple__animation {
-  background-color: currentColor;
-}
-
-.v-application {
-  font-family: var(--app-font-family);
-  background: rgb(var(--v-theme-background));
-  color: rgb(var(--v-theme-on-background));
 }
 
 img,

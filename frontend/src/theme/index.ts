@@ -1,4 +1,3 @@
-import type { ThemeDefinition } from 'vuetify'
 import palette from './catppuccin.json'
 
 export type FlavorKey = keyof typeof palette
@@ -99,7 +98,12 @@ export function bestOn(background: string, colors: Record<string, string>): stri
   )
 }
 
-export function buildVuetifyTheme(key: FlavorKey, accent: AccentKey = DEFAULT_ACCENT): ThemeDefinition {
+export interface ThemeDefinition {
+  dark: boolean
+  colors: Record<string, string>
+}
+
+export function buildTheme(key: FlavorKey, accent: AccentKey = DEFAULT_ACCENT): ThemeDefinition {
   const flavor = palette[key]
   const c = flavor.colors
   const primary = c[accent] ?? c.mauve
@@ -134,10 +138,10 @@ export function buildVuetifyTheme(key: FlavorKey, accent: AccentKey = DEFAULT_AC
 
 export function buildThemes(accent: AccentKey = DEFAULT_ACCENT): Record<string, ThemeDefinition> {
   return {
-    latte: buildVuetifyTheme('latte', accent),
-    frappe: buildVuetifyTheme('frappe', accent),
-    macchiato: buildVuetifyTheme('macchiato', accent),
-    mocha: buildVuetifyTheme('mocha', accent),
+    latte: buildTheme('latte', accent),
+    frappe: buildTheme('frappe', accent),
+    macchiato: buildTheme('macchiato', accent),
+    mocha: buildTheme('mocha', accent),
   }
 }
 

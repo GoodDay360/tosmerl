@@ -1,6 +1,5 @@
 import { defineConfig, type Plugin } from 'vite'
-import vue from '@vitejs/plugin-vue'
-import vuetify from 'vite-plugin-vuetify'
+import solid from 'vite-plugin-solid'
 import tailwindcss from '@tailwindcss/vite'
 import webfontDownload from 'vite-plugin-webfont-dl'
 import { createHash } from 'node:crypto'
@@ -49,8 +48,7 @@ function serviceWorkerPlugin(): Plugin {
 
 export default defineConfig({
   plugins: [
-    vue(),
-    vuetify({ autoImport: true }),
+    solid(),
     tailwindcss(),
     webfontDownload(
       [

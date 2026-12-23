@@ -1,0 +1,44 @@
+.fx-search-field {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.fx-search-body {
+  max-height: min(62vh, 560px);
+}
+.fx-search-poster {
+  flex: 0 0 auto;
+  margin-inline-end: 16px;
+}
+.fx-search-fallback {
+  width: 64px;
+  height: 96px;
+  border-radius: 8px;
+  background: rgb(var(--v-theme-surface0));
+}
+.border-t {
+  border-top: 1px solid rgba(var(--v-theme-overlay0), 0.2);
+}
+.fx-search-error > div {
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+.fx-search-divider {
+  margin: 0;
+}
+.fx-search-list {
+  padding: 0;
+}
+.fx-search-result {
+  min-height: 120px;
+  padding: 12px 16px;
+  border-radius: 8px;
+}
+.fx-search-result .fx-list-item-title {
+  font-size: 1rem;
+  line-height: 1.5;
+}
+.fx-search-result .fx-list-item-subtitle {
+  font-size: 0.875rem;
+  line-height: 1.15;
+}

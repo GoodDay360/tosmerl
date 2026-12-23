@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { createPinia, setActivePinia } from 'pinia'
 import { api, refreshCsrf } from '@/lib/http'
 import { AUTH_CACHE_KEY, useAuthStore } from '@/stores/auth'
 
@@ -14,7 +13,7 @@ const mockedRefreshCsrf = vi.mocked(refreshCsrf)
 
 describe('auth store', () => {
   beforeEach(() => {
-    setActivePinia(createPinia())
+    useAuthStore().reset()
     localStorage.clear()
     mockedGet.mockReset()
     mockedPost.mockReset()

@@ -1,0 +1,694 @@
+import { For, Show, Switch, Match, createMemo, createSignal, onCleanup, onMount } from 'solid-js'
+import { useLocation, useNavigate, useParams } from '@solidjs/router'
+import { mdiArrowLeft, mdiCheckCircle, mdiChevronRight, mdiFilmstrip, mdiPlay, mdiWeatherNight } from '@mdi/js'
+import { useTypedI18n } from '@/i18n'
+import { api, apiFetch } from '@/lib/http'
+import { translateError } from '@/lib/errors'
+import { formatClock } from '@/lib/intl'
+import {
+  findProgressForEpisode,
+  hasProgressSlot,
+  progressQuery,
+  providerDisplayName,
+  sortEpisodes,
+  titleRefFor,
+} from '@/lib/endpoints'
+import { ProgressTracker, planInitialResume, planSwitchResume, type ProgressPayload } from '@/lib/progress'
+import { getAdapter, orderedPlayableSources, pickNextSource } from '@/providers/adapters/registry'
+import { useUiStore } from '@/stores/ui'
+import StatePanel from '@/components/common/StatePanel'
+import ProviderPlayer from '@/components/player/ProviderPlayer'
+import DirectVideoPlayer from '@/components/player/DirectVideoPlayer'
+import { Alert, Button, Card, Chip, Icon, Img, List, ListItem, ProgressCircular } from '@/components/ui'
+import type {
+  Capabilities,
+  Episode,
+  MediaType,
+  ProgressView,
+  ResolveResponse,
+  ResolveSource,
+  TitleDetail,
+} from '@/lib/types'
+import type { PlayerEvent } from '@/providers/adapters/types'
+import './WatchPage.css'
+
+function queryString(value: string | string[] | undefined): string | undefined {
+  if (Array.isArray(value)) return value[0]
+  return value
+}
+
+export default function WatchPage() {
+  const params = useParams()
+  const location = useLocation()
+  const navigate = useNavigate()
+  const { t } = useTypedI18n()
+  const ui = useUiStore()
+
+  const type = createMemo<MediaType>(() => {
+    const value = String(params.type ?? '')
+    return value === 'tv' || value === 'anime' ? value : 'movie'
+  })
+  const simklId = createMemo(() => String(params.simklId ?? ''))
+  const titleRef = createMemo(() => titleRefFor(simklId()))
+  const isSeries = createMemo(() => type() !== 'movie')
+  const season = createMemo<number | null>(() => {
+    if (!isSeries()) return null
+    const raw = queryString(location.query.season)
+    const n = Number(raw)
+    return Number.isFinite(n) && n >= 0 ? Math.trunc(n) : 1
+  })
+  const episode = createMemo<number | null>(() => {
+    if (!isSeries()) return null
+    const raw = queryString(location.query.episode)
+    const n = Number(raw)
+    return Number.isFinite(n) && n >= 1 ? Math.trunc(n) : 1
+  })
+  const restartRequested = createMemo(() => queryString(location.query.restart) === '1')
+
+  const [detail, setDetail] = createSignal<TitleDetail | null>(null)
+  const [episodes, setEpisodes] = createSignal<Episode[]>([])
+  const [resolveData, setResolveData] = createSignal<ResolveResponse | null>(null)
+  const [initialProgress, setInitialProgress] = createSignal<ProgressView | null>(null)
+  const [loading, setLoading] = createSignal(true)
+  const [error, setError] = createSignal('')
+  const [resolveLoading, setResolveLoading] = createSignal(false)
+
+  const [selectedProviderId, setSelectedProviderId] = createSignal<string | null>(null)
+  const [failedProviderIds, setFailedProviderIds] = createSignal<string[]>([])
+  const [activeSource, setActiveSource] = createSignal<ResolveSource | null>(null)
+  const [activeCapabilities, setActiveCapabilities] = createSignal<Capabilities>({
+    progress: false,
+    seek: false,
+    resume: false,
+    subtitles: false,
+  })
+  const [latestPosition, setLatestPosition] = createSignal(0)
+  const [latestDuration, setLatestDuration] = createSignal(0)
+  const [resumePosition, setResumePosition] = createSignal(0)
+  const [resumeUnsupported, setResumeUnsupported] = createSignal(false)
+  const [watchedLocally, setWatchedLocally] = createSignal(false)
+  const [markBusy, setMarkBusy] = createSignal(false)
+
+  let tracker: ProgressTracker | null = null
+  let resolveSeq = 0
+
+  const allPlayableSources = createMemo(() => orderedPlayableSources(resolveData()?.sources ?? [], []))
+  const playableSources = createMemo(() => orderedPlayableSources(resolveData()?.sources ?? [], failedProviderIds()))
+  const failedSources = createMemo(() =>
+    (resolveData()?.sources ?? []).filter((s) => failedProviderIds().includes(s.provider_id)),
+  )
+  const whereLinks = createMemo(() => resolveData()?.where_to_watch ?? [])
+  const nextEpisode = createMemo<Episode | null>(() => {
+    if (!isSeries() || !episodes().length || season() === null || episode() === null) return null
+    const sorted = sortEpisodes(episodes())
+    const idx = sorted.findIndex((ep) => ep.season === season() && ep.episode === episode())
+    return idx >= 0 ? (sorted[idx + 1] ?? null) : null
+  })
+  const sourceLabel = createMemo(() => {
+    if (!isSeries()) return t('watch.movieLabel')
+    return t('watch.seasonEpisode', { season: season() ?? 0, episode: episode() ?? 0 })
+  })
+  const isDirectVideo = createMemo(() => {
+    const source = activeSource()
+    if (!source) return false
+    if (['direct', 'local', 'personal_library'].includes(source.provider_id)) return true
+    if ((source as ResolveSource & { media_kind?: string }).media_kind === 'file') return true
+    try {
+      const url = new URL(source.url, window.location.origin)
+      return /\.(mp4|webm|ogg|mov|m4v|m3u8)$/i.test(url.pathname)
+    } catch {
+      return false
+    }
+  })
+  const directUrl = createMemo(() => {
+    const source = activeSource()
+    if (!source) return null
+    return isDirectUrlAllowed(source.url)
+  })
+
+  function isDirectUrlAllowed(raw: string): string | null {
+    try {
+      const url = new URL(raw, window.location.origin)
+      if (url.origin === window.location.origin) return url.toString()
+      if (url.protocol === 'https:') return url.toString()
+      if (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) return url.toString()
+      return null
+    } catch {
+      return null
+    }
+  }
+
+  function capabilitiesFor(source: ResolveSource): Capabilities {
+    const adapter = getAdapter(source.provider_id)
+    if (['direct', 'local', 'personal_library'].includes(source.provider_id)) {
+      return source.capabilities ?? { progress: true, seek: true, resume: true, subtitles: false }
+    }
+    return (
+      source.capabilities ?? adapter?.capabilities ?? { progress: false, seek: false, resume: false, subtitles: false }
+    )
+  }
+
+  function destroyTracker(): void {
+    if (tracker) {
+      tracker.destroy()
+      tracker = null
+    }
+  }
+
+  function buildTracker(source: ResolveSource): void {
+    destroyTracker()
+    const caps = capabilitiesFor(source)
+    if (!caps.progress) return
+    tracker = new ProgressTracker({
+      key: { titleRef: titleRef(), type: type(), season: season(), episode: episode() },
+      providerId: source.provider_id,
+      capabilities: caps,
+      save: async (payload: ProgressPayload, options: { keepalive: boolean }) => {
+        return apiFetch<{ applied?: boolean }>('/progress', {
+          method: 'PUT',
+          body: {
+            title_ref: payload.titleRef,
+            type: payload.type,
+            season: payload.season,
+            episode: payload.episode,
+            position_seconds: payload.position_seconds,
+            duration_seconds: payload.duration_seconds,
+            watched: payload.watched,
+            provider_id: payload.provider_id,
+            client_updated_at: payload.client_updated_at,
+          },
+          keepalive: options.keepalive,
+        })
+      },
+    })
+  }
+
+  function selectSource(source: ResolveSource, mode: 'initial' | 'switch' = 'initial'): void {
+    if (selectedProviderId() && selectedProviderId() !== source.provider_id) {
+      destroyTracker()
+    }
+    setSelectedProviderId(source.provider_id)
+    setActiveSource(source)
+    const caps = capabilitiesFor(source)
+    setActiveCapabilities(caps)
+    const plan =
+      mode === 'initial'
+        ? planInitialResume(initialProgress(), caps, restartRequested())
+        : planSwitchResume(initialProgress(), caps, latestPosition(), latestDuration(), restartRequested())
+    setResumeUnsupported(plan.unsupported)
+    setResumePosition(plan.position)
+    if (plan.alreadyWatched) setWatchedLocally(true)
+    buildTracker(source)
+  }
+
+  function trySelectInitial(): void {
+    if (!resolveData()) return
+    const sources = playableSources()
+    if (!sources.length) return
+    const queryProvider = queryString(location.query.provider) ?? null
+    const preferred = (queryProvider && sources.find((s) => s.provider_id === queryProvider)) || sources[0]
+    selectSource(preferred, 'initial')
+    if (initialProgress()?.watched) setWatchedLocally(true)
+  }
+
+  function onProviderFailed(providerId: string): void {
+    if (!failedProviderIds().includes(providerId)) {
+      setFailedProviderIds((current) => [...current, providerId])
+    }
+    ui.notify(t('watch.providerFailed', { provider: providerDisplayName(providerId) }), 'info')
+    destroyTracker()
+    const next = pickNextSource(resolveData()?.sources ?? [], failedProviderIds())
+    if (next) {
+      selectSource(next, 'switch')
+    } else {
+      setSelectedProviderId(null)
+      setActiveSource(null)
+    }
+  }
+
+  function onPlayerEvent(event: PlayerEvent): void {
+    setLatestPosition(event.position)
+    setLatestDuration(event.duration)
+    if (event.event === 'ended' || (event.duration > 0 && event.position / event.duration >= 0.9))
+      setWatchedLocally(true)
+    tracker?.handleEvent(event)
+  }
+
+  function onReady(): void {
+    if (resumePosition() > 0 && activeCapabilities().resume) {
+      ui.notify(t('watch.resumingAt', { time: formatClock(resumePosition()) }), 'info')
+    }
+  }
+
+  function onSourceChange(payload: { season?: number; episode?: number }): void {
+    if (!isSeries() || !hasProgressSlot(payload.season, payload.episode)) return
+    if (payload.season === season() && payload.episode === episode()) return
+    destroyTracker()
+    const query = new URLSearchParams()
+    for (const [key, value] of Object.entries(location.query)) {
+      if (Array.isArray(value)) {
+        for (const item of value) query.append(key, item)
+      } else if (value !== undefined) {
+        query.set(key, value)
+      }
+    }
+    for (const [key, value] of Object.entries(progressQuery(payload.season, payload.episode))) {
+      query.set(key, value)
+    }
+    const qs = query.toString()
+    navigate(`/watch/${type()}/${simklId()}${qs ? `?${qs}` : ''}`, { replace: true })
+  }
+
+  async function switchProvider(source: ResolveSource): Promise<void> {
+    if (source.provider_id === selectedProviderId() && !failedProviderIds().includes(source.provider_id)) return
+    destroyTracker()
+    setFailedProviderIds((current) => current.filter((id) => id !== source.provider_id))
+    try {
+      const progress = await findProgressForEpisode(titleRef(), type(), season(), episode())
+      if (progress) setInitialProgress(progress)
+    } catch {
+      /* use in-memory position */
+    }
+    selectSource(source, 'switch')
+  }
+
+  function retryAllProviders(): void {
+    setFailedProviderIds([])
+    trySelectInitial()
+  }
+
+  async function markWatched(): Promise<void> {
+    if (markBusy()) return
+    setMarkBusy(true)
+    try {
+      const position = latestPosition() > 0 ? latestPosition() : (initialProgress()?.position_seconds ?? null)
+      const duration = latestDuration() > 0 ? latestDuration() : (initialProgress()?.duration_seconds ?? null)
+      await apiFetch('/progress', {
+        method: 'PUT',
+        body: {
+          title_ref: titleRef(),
+          type: type(),
+          season: season(),
+          episode: episode(),
+          position_seconds: position,
+          duration_seconds: duration,
+          watched: true,
+          provider_id: selectedProviderId(),
+          client_updated_at: new Date().toISOString(),
+        },
+      })
+      setWatchedLocally(true)
+      ui.notify(t('watch.watchedMarked'), 'success')
+    } catch (err) {
+      ui.notify(translateError(t, err), 'error')
+    } finally {
+      setMarkBusy(false)
+    }
+  }
+
+  async function loadResolve(): Promise<void> {
+    const seq = ++resolveSeq
+    setResolveLoading(true)
+    try {
+      const query: Record<string, string | number> = { title_ref: titleRef(), type: type() }
+      if (isSeries()) {
+        query.season = season() ?? 1
+        query.episode = episode() ?? 1
+      }
+      const response = await api.get<ResolveResponse>('/providers/resolve', query)
+      if (seq !== resolveSeq) return
+      setResolveData(response)
+    } catch (err) {
+      if (seq !== resolveSeq) return
+      setError(translateError(t, err))
+    } finally {
+      if (seq === resolveSeq) setResolveLoading(false)
+    }
+  }
+
+  async function load(): Promise<void> {
+    setLoading(true)
+    setError('')
+    setDetail(null)
+    setResolveData(null)
+    setInitialProgress(null)
+    setSelectedProviderId(null)
+    setActiveSource(null)
+    setFailedProviderIds([])
+    setLatestPosition(0)
+    setLatestDuration(0)
+    setWatchedLocally(false)
+    try {
+      const [detailResult, progressResult] = await Promise.all([
+        api.get<TitleDetail>(`/titles/${type()}/${encodeURIComponent(simklId())}`),
+        findProgressForEpisode(titleRef(), type(), season(), episode()),
+      ])
+      setDetail(detailResult)
+      setInitialProgress(progressResult)
+      document.title = `${detailResult.title} | TosMerl`
+      if (isSeries()) {
+        try {
+          const response = await api.get<{ items: Episode[] }>(
+            `/titles/${type()}/${encodeURIComponent(simklId())}/episodes`,
+          )
+          setEpisodes(sortEpisodes(response.items ?? []))
+        } catch {
+          setEpisodes([])
+        }
+      }
+      await loadResolve()
+      if (!error()) trySelectInitial()
+    } catch (err) {
+      setError(translateError(t, err))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  function nextEpisodeRoute(): string | null {
+    const next = nextEpisode()
+    if (!next) return null
+    return `/watch/${type()}/${simklId()}?season=${next.season}&episode=${next.episode}`
+  }
+
+  function goNextEpisode(): void {
+    const target = nextEpisodeRoute()
+    if (target) navigate(target)
+  }
+
+  function goBackToTitle(): void {
+    navigate(`/title/${type()}/${simklId()}`)
+  }
+
+  onMount(() => {
+    void load()
+  })
+  onCleanup(() => {
+    destroyTracker()
+  })
+
+  return (
+    <div class="fx-watch-page">
+      <Show
+        when={!loading()}
+        fallback={
+          <div class="fx-wrap mt-6">
+            <StatePanel kind="loading" body={t('watch.loadingPlayer')} />
+          </div>
+        }
+      >
+        <Show
+          when={!error()}
+          fallback={
+            <div class="fx-wrap mt-6">
+              <StatePanel kind="error" body={error()} showRetry onRetry={() => void load()}>
+                <Button variant="tonal" prependIcon={mdiArrowLeft} onClick={goBackToTitle}>
+                  {t('watch.leaveWatch')}
+                </Button>
+              </StatePanel>
+            </div>
+          }
+        >
+          <Show when={detail()}>
+            <div class="fx-wrap py-4 py-sm-6">
+              <div class="d-flex flex-wrap align-center justify-space-between ga-3 mb-3">
+                <Button variant="text" prependIcon={mdiArrowLeft} onClick={goBackToTitle}>
+                  {t('watch.leaveWatch')}
+                </Button>
+                <div class="text-sm-right min-w-0">
+                  <div class="font-weight-bold text-truncate fx-watch-title">{detail()!.title}</div>
+                  <div class="text-caption text-medium-emphasis">{sourceLabel()}</div>
+                </div>
+              </div>
+
+              <div class="d-flex flex-column flex-lg-row ga-4">
+                <div class="flex-grow-1 min-w-0">
+                  <Show when={allPlayableSources().length}>
+                    <div class="fx-glass rounded-xl pa-3 pa-sm-4 mb-4 d-flex flex-column ga-3">
+                      <div class="d-flex flex-wrap align-center justify-space-between ga-2">
+                        <div class="d-flex flex-wrap align-center ga-2">
+                          <span class="text-caption text-medium-emphasis">{t('watch.provider')}</span>
+                          <For each={allPlayableSources()}>
+                            {(source) => (
+                              <Chip
+                                color={
+                                  failedProviderIds().includes(source.provider_id)
+                                    ? 'error'
+                                    : selectedProviderId() === source.provider_id
+                                      ? 'primary'
+                                      : undefined
+                                }
+                                variant={selectedProviderId() === source.provider_id ? 'flat' : 'outlined'}
+                                size="small"
+                                link
+                                onClick={() => void switchProvider(source)}
+                              >
+                                {providerDisplayName(source.provider_id)}
+                              </Chip>
+                            )}
+                          </For>
+                          <For each={failedSources()}>
+                            {(source) => (
+                              <Chip
+                                color="error"
+                                variant="outlined"
+                                size="small"
+                                link
+                                onClick={() => void switchProvider(source)}
+                              >
+                                {providerDisplayName(source.provider_id)}
+                              </Chip>
+                            )}
+                          </For>
+                        </div>
+                        <div class="d-flex flex-wrap align-center ga-2">
+                          <Show when={!activeCapabilities().progress && activeSource()}>
+                            <Button
+                              color="primary"
+                              variant="tonal"
+                              size="small"
+                              rounded="pill"
+                              loading={markBusy()}
+                              prependIcon={mdiCheckCircle}
+                              onClick={() => void markWatched()}
+                            >
+                              {t('watch.markAsWatched')}
+                            </Button>
+                          </Show>
+                          <Show when={nextEpisode()}>
+                            <Button
+                              color="primary"
+                              variant="tonal"
+                              size="small"
+                              rounded="pill"
+                              appendIcon={mdiChevronRight}
+                              onClick={goNextEpisode}
+                            >
+                              {t('watch.nextEpisode')}
+                            </Button>
+                          </Show>
+                        </div>
+                      </div>
+
+                      <Show when={activeSource() && !activeCapabilities().progress}>
+                        <Alert type="info" variant="tonal" density="compact">
+                          {t('watch.noProgressHint')}
+                        </Alert>
+                      </Show>
+                      <Show when={resumeUnsupported()}>
+                        <Alert type="info" variant="tonal" density="compact">
+                          {t('watch.resumeUnsupported')}
+                        </Alert>
+                      </Show>
+                      <Show when={watchedLocally()}>
+                        <div class="d-flex align-center ga-2 text-caption text-medium-emphasis">
+                          <Icon icon={mdiCheckCircle} size={16} color="success" />
+                          {t('title.watched')}
+                        </div>
+                      </Show>
+                    </div>
+                  </Show>
+
+                  <Card class="fx-player-shell overflow-hidden">
+                    <Show
+                      when={!resolveLoading()}
+                      fallback={
+                        <div class="fx-player-loading d-flex align-center justify-center">
+                          <ProgressCircular indeterminate color="primary" />
+                        </div>
+                      }
+                    >
+                      <Switch
+                        fallback={
+                          <div class="pa-6 pa-sm-8">
+                            <Show
+                              when={failedProviderIds().length && !playableSources().length}
+                              fallback={
+                                <Show
+                                  when={whereLinks().length}
+                                  fallback={
+                                    <StatePanel kind="empty" title={t('title.notAvailable')} body={t('watch.noSource')}>
+                                      <Button variant="tonal" onClick={goBackToTitle}>
+                                        {t('watch.leaveWatch')}
+                                      </Button>
+                                    </StatePanel>
+                                  }
+                                >
+                                  <div class="d-flex flex-column ga-3">
+                                    <h2 class="text-h6">{t('title.whereToWatch')}</h2>
+                                    <div class="d-flex flex-wrap ga-2">
+                                      <For each={whereLinks()}>
+                                        {(link) => (
+                                          <Button
+                                            href={link.url}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            variant="tonal"
+                                            rounded="pill"
+                                          >
+                                            {link.name}
+                                          </Button>
+                                        )}
+                                      </For>
+                                    </div>
+                                    <Button variant="text" prependIcon={mdiArrowLeft} onClick={goBackToTitle}>
+                                      {t('watch.leaveWatch')}
+                                    </Button>
+                                  </div>
+                                </Show>
+                              }
+                            >
+                              <StatePanel
+                                kind="error"
+                                title={t('watch.allProvidersFailed')}
+                                body={t('watch.playbackError')}
+                                showRetry
+                                retryLabel={t('watch.retryProvider')}
+                                onRetry={retryAllProviders}
+                              >
+                                <Button variant="tonal" onClick={goBackToTitle}>
+                                  {t('watch.leaveWatch')}
+                                </Button>
+                              </StatePanel>
+                            </Show>
+                          </div>
+                        }
+                      >
+                        <Match when={activeSource() && isDirectVideo()}>
+                          <Show
+                            when={directUrl()}
+                            fallback={
+                              <div class="pa-6">
+                                <StatePanel kind="error" body={t('watch.playbackError')} />
+                              </div>
+                            }
+                          >
+                            <Show
+                              keyed
+                              when={`${activeSource()!.provider_id}-${activeSource()!.url}-${resumePosition()}`}
+                            >
+                              {(_key) => (
+                                <DirectVideoPlayer
+                                  src={directUrl()!}
+                                  poster={detail()!.fanart_url || detail()!.poster_url}
+                                  title={detail()!.title}
+                                  resumePosition={resumePosition()}
+                                  onPlayerEvent={onPlayerEvent}
+                                  onReady={onReady}
+                                />
+                              )}
+                            </Show>
+                          </Show>
+                        </Match>
+                        <Match when={activeSource() && selectedProviderId()}>
+                          <Show keyed when={`${selectedProviderId()}-${activeSource()!.url}-${resumePosition()}`}>
+                            {(_key) => (
+                              <ProviderPlayer
+                                providerId={selectedProviderId()!}
+                                source={activeSource()!}
+                                titleRef={titleRef()}
+                                type={type()}
+                                season={season()}
+                                episode={episode()}
+                                title={detail()!.title}
+                                resumePosition={resumePosition()}
+                                capabilities={activeCapabilities()}
+                                onPlayerEvent={onPlayerEvent}
+                                onSourceChange={onSourceChange}
+                                onFailed={onProviderFailed}
+                                onReady={onReady}
+                              />
+                            )}
+                          </Show>
+                        </Match>
+                      </Switch>
+                    </Show>
+                  </Card>
+                </div>
+
+                <Show when={isSeries()}>
+                  <aside class="fx-episode-aside flex-shrink-0">
+                    <Card class="fx-glass rounded-xl pa-3">
+                      <div class="d-flex align-center ga-2 mb-2 px-1">
+                        <Icon icon={mdiFilmstrip} size={18} class="text-medium-emphasis" />
+                        <h2 class="text-subtitle-1 font-weight-bold">{t('watch.episodeList')}</h2>
+                      </div>
+                      <div class="fx-watch-episodes overflow-y-auto">
+                        <List density="compact">
+                          <For each={episodes()}>
+                            {(ep) => (
+                              <ListItem
+                                to={`/watch/${type()}/${simklId()}?season=${ep.season}&episode=${ep.episode}`}
+                                active={ep.season === season() && ep.episode === episode()}
+                                class="rounded-lg"
+                              >
+                                <span class="d-flex align-center ga-2 min-w-0 flex-grow-1">
+                                  <Chip size="x-small" variant="tonal">
+                                    {t('watch.episodeCode', { season: ep.season, episode: ep.episode })}
+                                  </Chip>
+                                  <span class="fx-list-item-title text-body-2 text-truncate">{ep.title}</span>
+                                </span>
+                              </ListItem>
+                            )}
+                          </For>
+                        </List>
+                      </div>
+                    </Card>
+                  </aside>
+                </Show>
+              </div>
+
+              <Show when={nextEpisode()}>
+                <div class="mt-4">
+                  <Card class="fx-next-card fx-glass rounded-xl pa-4 d-flex flex-wrap align-center justify-space-between ga-3">
+                    <div class="d-flex align-center ga-3 min-w-0">
+                      <div class="fx-next-thumb rounded-lg overflow-hidden flex-shrink-0">
+                        <Show
+                          when={nextEpisode()!.still_url}
+                          fallback={
+                            <div class="d-flex align-center justify-center h-full">
+                              <Icon icon={mdiWeatherNight} size={22} class="text-medium-emphasis" />
+                            </div>
+                          }
+                        >
+                          <Img src={nextEpisode()!.still_url!} alt={nextEpisode()!.title} cover />
+                        </Show>
+                      </div>
+                      <div class="min-w-0">
+                        <div class="text-caption text-medium-emphasis">{t('watch.nextEpisode')}</div>
+                        <div class="font-weight-bold text-truncate">{nextEpisode()!.title}</div>
+                      </div>
+                    </div>
+                    <Button color="primary" rounded="pill" prependIcon={mdiPlay} onClick={goNextEpisode}>
+                      {t('watch.nextEpisode')}
+                    </Button>
+                  </Card>
+                </div>
+              </Show>
+            </div>
+          </Show>
+        </Show>
+      </Show>
+    </div>
+  )
+}

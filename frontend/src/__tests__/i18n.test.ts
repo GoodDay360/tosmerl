@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import en from '@/i18n/locales/en.json'
 import km from '@/i18n/locales/km.json'
-import { en as vuetifyEn, km as vuetifyKm } from 'vuetify/locale'
 import { errorCodeOf, translateError } from '@/lib/errors'
 import { ApiError } from '@/lib/http'
 import { resolveInitialLocale } from '@/i18n'
@@ -120,12 +119,6 @@ describe('i18n message files', () => {
     expect((km.auth as Record<string, string>).passwordHint).toContain('128')
   })
 
-  it('Vuetify km locale covers en keys', () => {
-    const e = flatten(vuetifyEn as Dict)
-    const k = flatten(vuetifyKm as Dict)
-    expect(Object.keys(k).sort()).toEqual(Object.keys(e).sort())
-  })
-
   it('resolves locale order: stored, browser km, fallback en', () => {
     expect(resolveInitialLocale('km', ['en-US'])).toBe('km')
     expect(resolveInitialLocale(null, ['km-KH', 'en-US'])).toBe('km')
@@ -145,7 +138,13 @@ function walk(dir: string): string[] {
     const full = path.join(dir, entry)
     const stat = fs.statSync(full)
     if (stat.isDirectory()) out.push(...walk(full))
-    else if (/\.(vue|ts)$/.test(entry) && !entry.endsWith('.test.ts') && !entry.endsWith('.d.ts')) out.push(full)
+    else if (
+      /\.(tsx?|css)$/.test(entry) &&
+      !entry.endsWith('.test.ts') &&
+      !entry.endsWith('.test.tsx') &&
+      !entry.endsWith('.d.ts')
+    )
+      out.push(full)
   }
   return out
 }
@@ -192,8 +191,8 @@ describe('translation key usage in source', () => {
         if (/#[0-9a-fA-F]{3,8}\b/.test(source)) offenders.push(path.relative(srcRoot, file))
       }
     }
-    const appSource = fs.readFileSync(path.join(srcRoot, 'App.vue'), 'utf8')
-    if (/#[0-9a-fA-F]{3,8}\b/.test(appSource)) offenders.push('App.vue')
+    const appSource = fs.readFileSync(path.join(srcRoot, 'App.tsx'), 'utf8')
+    if (/#[0-9a-fA-F]{3,8}\b/.test(appSource)) offenders.push('App.tsx')
     expect(offenders).toEqual([])
   })
 })

@@ -1,0 +1,26 @@
+.fx-logo-from {
+  stop-color: rgb(var(--v-theme-primary));
+}
+.fx-logo-to {
+  stop-color: rgb(var(--v-theme-pink));
+  stop-color: color-mix(in srgb, rgb(var(--v-theme-primary)) 55%, rgb(var(--v-theme-pink)));
+}
+.fx-logo-ink {
+  fill: rgb(var(--v-theme-crust));
+}
+html[data-flavor='latte'] .fx-logo-ink {
+  fill: rgb(var(--v-theme-text));
+}
+.fx-wordmark {
+  font-family: var(--app-font-family);
+  font-weight: 700;
+  letter-spacing: -0.045em;
+  color: rgb(var(--v-theme-on-background));
+}
+.fx-khmer {
+  font-family: 'Noto Sans Khmer', var(--app-font-family);
+  font-weight: 500;
+  letter-spacing: 0;
+  color: rgb(var(--v-theme-subtext1));
+  margin-top: 2px;
+}

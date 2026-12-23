@@ -42,7 +42,7 @@ These are draft natural-Khmer UI phrases used in `src/i18n/locales/km.json`. Nat
 
 ## Typography and layout checks
 
-- `html[lang="km"]` sets `line-height: 1.75` and zero letter-spacing; Vuetify button/heading uppercase and letter-spacing are overridden in `src/styles/layers.css`.
+- `html[lang="km"]` sets `line-height: 1.75` and zero letter-spacing; button/heading uppercase and letter-spacing are overridden in `src/styles/layers.css`.
 - Numbers, dates and percentages use `km-KH-u-nu-latn` so Western digits (0–9) appear in both languages.
 - Confirm longer Khmer strings at 320–390px widths: buttons in the hero, player toolbar, admin dialogs and API token cards wrap instead of clipping.
-- Vuetify 4.4.1 ships a complete `km` locale (141 keys matching `en`), so no missing Vuetify translation keys remain.
+- All interface strings come from `src/i18n/locales/en.json` and `km.json`, which keep identical key sets.

@@ -1,0 +1,11 @@
+.fx-spin {
+  animation: fx-rotate 1s linear infinite;
+}
+@keyframes fx-rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.fx-max-copy {
+  max-width: 52ch;
+}

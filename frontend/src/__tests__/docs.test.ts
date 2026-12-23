@@ -1,8 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import { flushPromises } from '@vue/test-utils'
-import DocsPage from '@/features/docs/DocsPage.vue'
+import DocsPage from '@/features/docs/DocsPage'
 import { api } from '@/lib/http'
-import { createUiContext, mountWithVApp } from './ui-helpers'
+import { createUiContext, mountWithApp } from './ui-helpers'
 import en from '@/i18n/locales/en.json'
 
 vi.mock('@/lib/http', () => ({
@@ -11,6 +10,7 @@ vi.mock('@/lib/http', () => ({
 }))
 
 const mockedGet = vi.mocked(api.get)
+const flushPromises = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
 describe('DocsPage', () => {
   it('renders required scopes, guide and curl/JavaScript code samples', async () => {
@@ -50,9 +50,10 @@ describe('DocsPage', () => {
       components: {},
     })
     const context = createUiContext('mocha', 'en')
-    const wrapper = await mountWithVApp(DocsPage, context, {}, '/docs')
+    const view = mountWithApp(() => DocsPage(), context, { path: '/docs' })
     await flushPromises()
-    const text = wrapper.text()
+    await flushPromises()
+    const text = view.container.textContent ?? ''
     expect(text).toContain('API guide')
     expect(text).toContain('favorites:read')
     expect(text).toContain('favorites:write')

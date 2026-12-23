@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises } from '@vue/test-utils'
-import { VSelect, VSwitch, VTextField } from 'vuetify/components'
-import AdminDashboardPage from '@/features/admin/AdminDashboardPage.vue'
+import { fireEvent, screen, waitFor } from '@solidjs/testing-library'
+import AdminDashboardPage from '@/features/admin/AdminDashboardPage'
 import { api } from '@/lib/http'
-import { createUiContext, mountWithVApp } from './ui-helpers'
+import { createUiContext, mountWithApp } from './ui-helpers'
 
 vi.mock('@/lib/http', () => ({
   api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn(), delete: vi.fn() },
@@ -71,21 +70,20 @@ const baseMapping = {
   updated_at: '2026-12-22T00:00:00Z',
 }
 
+const flushPromises = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+
 describe('AdminDashboard mapping UI', () => {
   beforeEach(() => {
     document.body.innerHTML = ''
+    if (!document.getElementById('fx-test-no-animation')) {
+      const style = document.createElement('style')
+      style.id = 'fx-test-no-animation'
+      style.textContent = '.fx-dialog-panel { animation-name: none; }'
+      document.head.appendChild(style)
+    }
     mockedGet.mockReset()
     mockedPatch.mockReset()
     mockedPost.mockReset()
-    vi.stubGlobal('visualViewport', {
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      width: 1024,
-      height: 768,
-      offsetLeft: 0,
-      offsetTop: 0,
-      scale: 1,
-    })
     mockedGet.mockImplementation(async (path: string) => {
       if (path === '/admin/users') {
         return {
@@ -114,16 +112,15 @@ describe('AdminDashboard mapping UI', () => {
   it('displays trailer/label/active state, supports edit/toggle and offers personal_library', async () => {
     mockedPatch.mockResolvedValue({ ...baseMapping, active: false })
     const context = createUiContext('mocha', 'en')
-    const wrapper = await mountWithVApp(AdminDashboardPage, context, {}, '/admin')
-    await flushPromises()
+    const view = mountWithApp(AdminDashboardPage, context, { path: '/admin' })
+    await waitFor(() => expect(view.container.textContent).toContain('admin'))
 
-    const mappingTab = wrapper.findAll('.v-tab').find((tab) => tab.text().includes('Provider mappings'))
+    const mappingTab = screen.getByRole('tab', { name: 'Provider mappings' })
     expect(mappingTab).toBeTruthy()
-    await mappingTab!.trigger('click')
-    await flushPromises()
-    await flushPromises()
+    fireEvent.click(mappingTab)
+    await waitFor(() => expect(view.container.textContent).toContain('Official trailer'))
 
-    const tableText = wrapper.text()
+    const tableText = view.container.textContent ?? ''
     expect(tableText).toContain('Official trailer')
     expect(tableText).toContain('Trailer')
     expect(tableText).toContain('Active')
@@ -131,18 +128,17 @@ describe('AdminDashboard mapping UI', () => {
     expect(tableText).toContain('Deactivate')
 
     // Toggle active calls PATCH and updates the row.
-    const deactivateBtn = wrapper.findAll('button').find((b) => b.text().includes('Deactivate'))
+    const deactivateBtn = screen.getAllByRole('button').find((b) => b.textContent?.includes('Deactivate'))
     expect(deactivateBtn).toBeTruthy()
-    await deactivateBtn!.trigger('click')
-    await flushPromises()
+    fireEvent.click(deactivateBtn!)
+    await waitFor(() => expect(view.container.textContent).toContain('Inactive'))
     expect(mockedPatch).toHaveBeenCalledWith('/admin/provider-mappings/m1', { active: false })
-    expect(wrapper.text()).toContain('Inactive')
 
     // Edit dialog exposes trailer/label/active controls.
-    const editBtn = wrapper.findAll('button').find((b) => b.text().includes('Edit mapping'))
-    await editBtn!.trigger('click')
-    await flushPromises()
-    await flushPromises()
+    const editBtn = screen.getAllByRole('button').find((b) => b.textContent?.includes('Edit mapping'))
+    expect(editBtn).toBeTruthy()
+    fireEvent.click(editBtn!)
+    await waitFor(() => expect(document.body.textContent ?? '').toContain('Rights URL (optional)'))
     const pageText = document.body.textContent ?? ''
     expect(pageText).toContain('Label (optional)')
     expect(pageText).toContain('Rights URL (optional)')
@@ -151,33 +147,34 @@ describe('AdminDashboard mapping UI', () => {
     // Save an edit via PATCH with label/trailer/active fields.
     mockedPatch.mockClear()
     mockedPatch.mockResolvedValueOnce({ ...baseMapping, active: false, label: 'Updated label' })
-    const editLabelField = wrapper
-      .findAllComponents(VTextField)
-      .find((field) => field.props('label') === 'Label (optional)')
+    const editLabelField = screen.getByLabelText('Label (optional)') as HTMLInputElement
     expect(editLabelField).toBeTruthy()
-    editLabelField!.vm.$emit('update:modelValue', 'Updated label')
+    fireEvent.input(editLabelField, { target: { value: 'Updated label' } })
     await flushPromises()
     const saveBtn = [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Save')
     expect(saveBtn).toBeTruthy()
-    saveBtn!.click()
-    await flushPromises()
-    expect(mockedPatch).toHaveBeenCalledWith(
-      '/admin/provider-mappings/m1',
-      expect.objectContaining({ label: 'Updated label', is_trailer: true, active: false }),
+    fireEvent.click(saveBtn!)
+    await waitFor(() =>
+      expect(mockedPatch).toHaveBeenCalledWith(
+        '/admin/provider-mappings/m1',
+        expect.objectContaining({ label: 'Updated label', is_trailer: true, active: false }),
+      ),
     )
+    await waitFor(() => expect(screen.queryByLabelText('Label (optional)')).toBeNull())
 
     // Open create dialog and confirm personal_library is offered in the provider select.
-    const addBtn = wrapper.findAll('button').find((b) => b.text().includes('Add mapping'))
-    await addBtn!.trigger('click')
-    await flushPromises()
-    await flushPromises()
-    const providerSelect = wrapper
-      .findAllComponents(VSelect)
-      .find((select) => JSON.stringify(select.props('items')).includes('personal_library'))
-    expect(providerSelect).toBeTruthy()
-    const items = providerSelect!.props('items') as Array<{ value: string; title: string }>
-    expect(items.map((i) => i.value)).toEqual(expect.arrayContaining(['youtube', 'personal_library']))
-    providerSelect!.vm.$emit('update:modelValue', 'personal_library')
+    const addBtn = await screen.findByRole('button', { name: /Add mapping/ })
+    expect(addBtn).toBeTruthy()
+    fireEvent.click(addBtn!)
+    await waitFor(() => expect(document.body.textContent ?? '').toContain('Title reference'))
+    const providerTrigger = screen.getByRole('button', { name: /Provider/ })
+    expect(providerTrigger).toBeTruthy()
+    fireEvent.pointerDown(providerTrigger)
+    const youtubeOption = await screen.findByRole('option', { name: 'YouTube' })
+    const personalOption = await screen.findByRole('option', { name: 'Personal Library' })
+    expect(youtubeOption).toBeTruthy()
+    expect(personalOption).toBeTruthy()
+    fireEvent.click(personalOption)
     await flushPromises()
 
     // Fill the create dialog and submit a trailer mapping for personal_library.
@@ -192,8 +189,6 @@ describe('AdminDashboard mapping UI', () => {
       rights_url: 'https://example.com/rights',
       is_trailer: true,
     })
-    const fieldByLabel = (label: string) =>
-      wrapper.findAllComponents(VTextField).find((field) => field.props('label') === label)
     const fields: Array<[string, string]> = [
       ['Title reference', 'simkl:53992'],
       ['Video ID', 'video-1'],
@@ -203,33 +198,34 @@ describe('AdminDashboard mapping UI', () => {
       ['Label (optional)', 'Trailer'],
     ]
     for (const [label, value] of fields) {
-      const field = fieldByLabel(label)
+      const field = screen.getByLabelText(label) as HTMLInputElement
       expect(field, label).toBeTruthy()
-      field!.vm.$emit('update:modelValue', value)
+      fireEvent.input(field, { target: { value } })
     }
     await flushPromises()
-    const trailerSwitch = wrapper.findAllComponents(VSwitch).find((sw) => sw.props('label') === 'Trailer')
+    const trailerSwitch = screen.getByRole('switch', { name: 'Trailer' })
     expect(trailerSwitch).toBeTruthy()
-    trailerSwitch!.vm.$emit('update:modelValue', true)
+    fireEvent.click(trailerSwitch)
     await flushPromises()
     const createBtn = [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Create')
     expect(createBtn).toBeTruthy()
-    createBtn!.click()
-    await flushPromises()
-    expect(mockedPost).toHaveBeenCalledWith(
-      '/admin/provider-mappings',
-      expect.objectContaining({
-        provider_id: 'personal_library',
-        title_ref: 'simkl:53992',
-        type: 'movie',
-        video_id: 'video-1',
-        url: '/media/test.mp4',
-        rights_source: 'Owned copy',
-        rights_url: 'https://example.com/rights',
-        label: 'Trailer',
-        is_trailer: true,
-      }),
+    fireEvent.click(createBtn!)
+    await waitFor(() =>
+      expect(mockedPost).toHaveBeenCalledWith(
+        '/admin/provider-mappings',
+        expect.objectContaining({
+          provider_id: 'personal_library',
+          title_ref: 'simkl:53992',
+          type: 'movie',
+          video_id: 'video-1',
+          url: '/media/test.mp4',
+          rights_source: 'Owned copy',
+          rights_url: 'https://example.com/rights',
+          label: 'Trailer',
+          is_trailer: true,
+        }),
+      ),
     )
-    wrapper.unmount()
+    view.unmount()
   })
 })

@@ -1,4 +1,4 @@
-/* Direction A "Glass Marquee" — colors only from Vuetify/Catppuccin CSS vars. */
+/* Direction A "Glass Marquee" — colors only from the Catppuccin CSS vars. */
 
 .fx-wrap {
   width: 100%;
@@ -188,7 +188,7 @@
   animation-duration: 450ms;
 }
 
-.fx-search-dialog .v-overlay__scrim {
+.fx-search-dialog .fx-dialog-overlay {
   transition-duration: 0.001ms !important;
 }
 
@@ -243,7 +243,7 @@ html.aos-ready [data-aos].animate__animated {
 }
 
 /* Hero CTA pill and quiet icon actions (Catppuccin-tokenized across all flavors). */
-.fx-pill-cta.v-btn {
+.fx-pill-cta.fx-btn {
   min-height: 52px;
   min-width: 200px;
   padding-inline: 22px;
@@ -254,11 +254,11 @@ html.aos-ready [data-aos].animate__animated {
     transform 0.2s ease,
     box-shadow 0.2s ease;
 }
-.fx-pill-cta.v-btn:hover {
+.fx-pill-cta.fx-btn:hover {
   transform: translateY(-1px);
   box-shadow: 0 18px 42px -16px rgba(var(--v-theme-crust), 0.85);
 }
-.fx-pill-cta.v-btn .v-btn__content {
+.fx-pill-cta.fx-btn .fx-btn-content {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -266,7 +266,7 @@ html.aos-ready [data-aos].animate__animated {
   font-weight: 700;
   min-width: 0;
 }
-.fx-pill-cta.v-btn .v-btn__content > span:not(.fx-cta-progress) {
+.fx-pill-cta.fx-btn .fx-btn-content > span:not(.fx-cta-progress) {
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -288,66 +288,66 @@ html.aos-ready [data-aos].animate__animated {
 .fx-cta-primary {
   max-width: 100%;
 }
-.fx-cta-full-mobile .v-btn__content {
+.fx-cta-full-mobile .fx-btn-content {
   justify-content: space-between;
 }
-.fx-hero-quiet-btn.v-btn {
+.fx-hero-quiet-btn.fx-btn {
   color: rgb(var(--v-theme-text));
   opacity: 0.86;
   letter-spacing: 0;
   text-transform: none;
 }
-.fx-hero-quiet-btn.v-btn:hover {
+.fx-hero-quiet-btn.fx-btn:hover {
   opacity: 1;
 }
-.fx-hero-icon-btn.v-btn {
+.fx-hero-icon-btn.fx-btn {
   color: rgb(var(--v-theme-text));
   opacity: 0.84;
 }
-.fx-hero-icon-btn.v-btn:hover,
-.fx-hero-icon-btn.v-btn:focus-visible {
+.fx-hero-icon-btn.fx-btn:hover,
+.fx-hero-icon-btn.fx-btn:focus-visible {
   opacity: 1;
   background: rgba(var(--v-theme-text), 0.1) !important;
 }
-.v-overlay.v-dialog .v-overlay__content > .v-card {
+.fx-dialog-panel > .fx-card {
   max-height: calc(100dvh - 48px);
   overflow-y: auto;
 }
 @media (max-width: 599px) {
-  .v-overlay.v-dialog .v-overlay__content {
+  .fx-dialog-panel {
     margin: 12px !important;
     width: calc(100vw - 24px) !important;
     max-width: calc(100vw - 24px) !important;
   }
-  .v-overlay.v-dialog .v-overlay__content > .v-card {
+  .fx-dialog-panel > .fx-card {
     max-height: calc(100dvh - 24px);
   }
-  .v-overlay.v-dialog .v-card.pa-5 {
+  .fx-dialog-panel .fx-card.pa-5 {
     padding: 16px !important;
   }
-  .fx-cta-responsive.v-btn {
+  .fx-cta-responsive.fx-btn {
     width: 100%;
   }
-  .fx-cta-responsive.v-btn .v-btn__content {
+  .fx-cta-responsive.fx-btn .fx-btn-content {
     justify-content: space-between;
   }
-  .fx-pill-cta.v-btn {
+  .fx-pill-cta.fx-btn {
     min-height: 48px;
     min-width: 0;
     padding-inline: 18px;
   }
-  .fx-pill-cta.v-btn .v-btn__content {
+  .fx-pill-cta.fx-btn .fx-btn-content {
     gap: 10px;
   }
   .fx-cta-progress {
     width: 48px;
   }
 }
-.fx-hero-icon-btn.v-btn {
+.fx-hero-icon-btn.fx-btn {
   min-width: 44px;
   min-height: 44px;
 }
-.fx-hero-quiet-btn.v-btn {
+.fx-hero-quiet-btn.fx-btn {
   min-height: 44px;
 }
 
