@@ -8,7 +8,10 @@ use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use crate::{
-    auth::session::{authenticate_session, parse_cookie, single_header, SESSION_COOKIE},
+    auth::session::{
+        append_set_cookie, authenticate_session, cookie_same_site_for, parse_cookie,
+        renewed_session_cookie, secure_cookie_for, single_header, SESSION_COOKIE,
+    },
     crypto::constant_time_eq,
     error::ApiError,
     state::AppState,
@@ -81,6 +84,26 @@ pub async fn authenticate_request(
     })
 }
 
+async fn renew_cookie_for_read(
+    state: &AppState,
+    unsafe_method: bool,
+    session_id: Uuid,
+    token: Option<String>,
+) -> Option<String> {
+    if unsafe_method {
+        return None;
+    }
+    let token = token?;
+    renewed_session_cookie(
+        &state.pool,
+        session_id,
+        &token,
+        secure_cookie_for(&state.config),
+        cookie_same_site_for(&state.config),
+    )
+    .await
+}
+
 pub async fn require_session(
     State(state): State<AppState>,
     mut request: Request,
@@ -97,8 +120,19 @@ pub async fn require_session(
         }
     }
 
+    let refresh_cookie = renew_cookie_for_read(
+        &state,
+        is_unsafe_method(request.method()),
+        context.session_id,
+        parse_cookie(request.headers(), SESSION_COOKIE),
+    )
+    .await;
     request.extensions_mut().insert(context);
-    next.run(request).await
+    let mut response = next.run(request).await;
+    if let Some(cookie) = refresh_cookie {
+        append_set_cookie(response.headers_mut(), cookie);
+    }
+    response
 }
 
 pub async fn require_ready_session(
@@ -126,6 +160,17 @@ pub async fn require_ready_session(
         }
     }
 
+    let refresh_cookie = renew_cookie_for_read(
+        &state,
+        is_unsafe_method(request.method()),
+        context.session_id,
+        parse_cookie(request.headers(), SESSION_COOKIE),
+    )
+    .await;
     request.extensions_mut().insert(context);
-    next.run(request).await
+    let mut response = next.run(request).await;
+    if let Some(cookie) = refresh_cookie {
+        append_set_cookie(response.headers_mut(), cookie);
+    }
+    response
 }

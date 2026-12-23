@@ -370,8 +370,9 @@ When the backend serves the built HTML (`FRONTEND_DIST` set), its CSP uses `conn
 the page and API must be same-origin. Build the frontend with `VITE_API_BASE_URL` set to relative
 `/api` or `https://app.example.com/api` for the app origin, then rebuild before serving. For a
 split-host deployment, leave `FRONTEND_DIST` empty on the backend and serve `frontend\dist` from the
-app host with an equivalent CSP whose `connect-src` includes the API origin; keep `FRONTEND_URL` as
-the app origin, and keep both hostnames under the same main domain so login cookies work. See the
+app host with an equivalent CSP whose `connect-src` includes the API origin and whose
+`worker-src`/`manifest-src` allow `'self'` (for `/sw.js` and `/manifest.webmanifest`); keep
+`FRONTEND_URL` as the app origin, and keep both hostnames under the same main domain so login cookies work. See the
 split-host section in [README.md](../README.md).
 
 **Check:** in another terminal, `Invoke-RestMethod http://localhost:8080/health` returns `ok`, and the

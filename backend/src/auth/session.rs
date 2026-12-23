@@ -1,5 +1,5 @@
 use axum::http::{header, HeaderMap, HeaderValue};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration, Utc};
 use sqlx::{FromRow, PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -11,6 +11,9 @@ use crate::{
 pub const SESSION_COOKIE: &str = "tosmerl_session";
 pub const PREAUTH_COOKIE: &str = "tosmerl_preauth";
 pub const SESSION_MAX_AGE_SECONDS: i64 = 2_592_000; // 30 days
+/// Renew an active session once it has less than this much lifetime left, so
+/// signing in really lasts 30 days from the most recent activity.
+pub const SESSION_RENEW_WINDOW_SECONDS: i64 = 29 * 24 * 60 * 60; // 29 days
 pub const PREAUTH_MAX_AGE_SECONDS: i64 = 900; // 15 minutes
 
 #[derive(Clone, FromRow)]
@@ -72,8 +75,10 @@ pub fn single_header<'a>(headers: &'a HeaderMap, name: &'static str) -> Option<&
 }
 
 pub fn session_cookie(token: &str, secure: bool, same_site: &str) -> String {
+    let expires = (Utc::now() + Duration::seconds(SESSION_MAX_AGE_SECONDS))
+        .format("%a, %d %b %Y %H:%M:%S GMT");
     let mut value = format!(
-        "{SESSION_COOKIE}={token}; Path=/; Max-Age={SESSION_MAX_AGE_SECONDS}; HttpOnly; SameSite={same_site}"
+        "{SESSION_COOKIE}={token}; Path=/; Max-Age={SESSION_MAX_AGE_SECONDS}; Expires={expires}; HttpOnly; SameSite={same_site}"
     );
     if secure {
         value.push_str("; Secure");
@@ -171,6 +176,50 @@ pub async fn authenticate_preauth(
     .bind(&token_hash)
     .fetch_optional(pool)
     .await
+}
+
+/// Extends a live session back to a full 30 days once it is inside the renewal
+/// window. Returns the new expiry when the row was updated.
+pub async fn renew_session_if_due(
+    pool: &PgPool,
+    session_id: Uuid,
+) -> Result<Option<DateTime<Utc>>, sqlx::Error> {
+    sqlx::query_scalar::<_, DateTime<Utc>>(
+        r#"
+        UPDATE sessions
+        SET last_seen_at = now(),
+            expires_at = now() + ($2 * interval '1 second')
+        WHERE id = $1
+          AND revoked_at IS NULL
+          AND expires_at > now()
+          AND expires_at <= now() + ($3 * interval '1 second')
+        RETURNING expires_at
+        "#,
+    )
+    .bind(session_id)
+    .bind(SESSION_MAX_AGE_SECONDS)
+    .bind(SESSION_RENEW_WINDOW_SECONDS)
+    .fetch_optional(pool)
+    .await
+}
+
+/// Renews the database session if due and returns a matching Set-Cookie value.
+/// Database failures are logged and ignored so authenticated reads keep working.
+pub async fn renewed_session_cookie(
+    pool: &PgPool,
+    session_id: Uuid,
+    raw_token: &str,
+    secure: bool,
+    same_site: &str,
+) -> Option<String> {
+    match renew_session_if_due(pool, session_id).await {
+        Ok(Some(_)) => Some(session_cookie(raw_token, secure, same_site)),
+        Ok(None) => None,
+        Err(error) => {
+            tracing::warn!(error = %error, "session renewal failed");
+            None
+        }
+    }
 }
 
 pub async fn create_preauth(pool: &PgPool) -> Result<(String, PreauthSession), sqlx::Error> {

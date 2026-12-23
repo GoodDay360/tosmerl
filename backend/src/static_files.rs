@@ -175,11 +175,23 @@ pub async fn handler(
 
     if let Some(candidate) = safe_candidate(dist, &decoded_path) {
         if let Some((canonical, len)) = canonical_file_inside(dist, &candidate).await {
-            let content_type = mime_guess::from_path(&canonical)
-                .first_or_octet_stream()
-                .to_string();
+            let content_type = if decoded_path == "/sw.js" {
+                "text/javascript; charset=utf-8".to_string()
+            } else if decoded_path.ends_with(".webmanifest") {
+                "application/manifest+json".to_string()
+            } else {
+                mime_guess::from_path(&canonical)
+                    .first_or_octet_stream()
+                    .to_string()
+            };
             let cache_control = if decoded_path.starts_with("/assets/") {
                 "public, max-age=31536000, immutable"
+            } else if decoded_path == "/sw.js"
+                || decoded_path.ends_with(".webmanifest")
+                || decoded_path == "/theme-boot.js"
+                || decoded_path == "/theme-boot.css"
+            {
+                "no-cache"
             } else {
                 "public, max-age=3600"
             };
@@ -194,13 +206,19 @@ pub async fn handler(
                     }
                 }
             };
-            return Response::builder()
+            let mut response = Response::builder()
                 .status(StatusCode::OK)
                 .header(header::CONTENT_TYPE, content_type)
                 .header(header::CACHE_CONTROL, cache_control)
                 .header(header::CONTENT_LENGTH, len.to_string())
                 .body(body)
                 .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+            if decoded_path == "/sw.js" {
+                response
+                    .headers_mut()
+                    .insert("service-worker-allowed", HeaderValue::from_static("/"));
+            }
+            return response;
         }
     }
 

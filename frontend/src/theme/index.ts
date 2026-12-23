@@ -182,4 +182,7 @@ export function applyFlavorToDocument(flavor: FlavorKey, accent?: AccentKey): vo
   if (accent) document.documentElement.setAttribute('data-accent', accent)
   const icon = document.getElementById('app-favicon')
   if (icon) icon.setAttribute('href', `/favicon-${flavor}.svg?v=2`)
+  const base = getFlavor(flavor)?.colors.base
+  const themeColor = document.getElementById('app-theme-color')
+  if (base && themeColor) themeColor.setAttribute('content', base)
 }

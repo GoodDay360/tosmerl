@@ -40,6 +40,6 @@ pub fn build_csp(nonce: &str, frame_origins: &[String]) -> String {
         format!("'self' blob: {}", frame_origins.join(" "))
     };
     format!(
-        "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-{nonce}'; font-src 'self'; img-src 'self' data: https://simkl.in; media-src {media_src}; connect-src 'self'; frame-src {frame_src}; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests;"
+        "default-src 'self'; script-src 'self'; worker-src 'self'; manifest-src 'self'; style-src 'self' 'nonce-{nonce}'; font-src 'self'; img-src 'self' data: https://simkl.in; media-src {media_src}; connect-src 'self'; frame-src {frame_src}; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests;"
     )
 }

@@ -1154,6 +1154,16 @@ async fn static_frontend_csp_nonce_and_spa_guards() {
     )
     .unwrap();
     std::fs::write(dir.path().join("assets/app.js"), "console.log('tosmerl')").unwrap();
+    std::fs::write(
+        dir.path().join("sw.js"),
+        "self.addEventListener('install', () => {})",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("manifest.webmanifest"),
+        r#"{"name":"TosMerl"}"#,
+    )
+    .unwrap();
 
     let mut cfg = test_config(db.db_config.clone(), ServerMode::Full);
     cfg.app_env = AppEnv::Production;
@@ -1179,6 +1189,8 @@ async fn static_frontend_csp_nonce_and_spa_guards() {
         .unwrap()
         .to_string();
     assert!(csp.contains("style-src 'self' 'nonce-"));
+    assert!(csp.contains("worker-src 'self'"));
+    assert!(csp.contains("manifest-src 'self'"));
     assert!(csp.contains("frame-src https://framextv.app"));
     assert!(csp.contains("font-src 'self'"));
     assert!(!csp.contains('*'));
@@ -1216,6 +1228,62 @@ async fn static_frontend_csp_nonce_and_spa_guards() {
     assert_eq!(
         asset.headers().get(header::CACHE_CONTROL).unwrap(),
         "public, max-age=31536000, immutable"
+    );
+
+    let service_worker = send(
+        &app,
+        request(Method::GET, "/sw.js", None, None, None, None),
+    )
+    .await;
+    assert_eq!(service_worker.status(), StatusCode::OK);
+    assert_eq!(
+        service_worker
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        "text/javascript; charset=utf-8"
+    );
+    assert_eq!(
+        service_worker.headers().get(header::CACHE_CONTROL).unwrap(),
+        "no-cache"
+    );
+    assert_eq!(
+        service_worker
+            .headers()
+            .get("service-worker-allowed")
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        "/"
+    );
+
+    let manifest = send(
+        &app,
+        request(
+            Method::GET,
+            "/manifest.webmanifest",
+            None,
+            None,
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(manifest.status(), StatusCode::OK);
+    assert_eq!(
+        manifest
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        "application/manifest+json"
+    );
+    assert_eq!(
+        manifest.headers().get(header::CACHE_CONTROL).unwrap(),
+        "no-cache"
     );
 
     let missing_asset = send(
@@ -1564,6 +1632,127 @@ async fn login_flow_csrf_replaces_existing_session() {
     )
     .await;
     assert_eq!(json_body(response).await["authenticated"], true);
+
+    db.cleanup().await;
+}
+
+#[tokio::test]
+async fn session_cookie_lasts_thirty_days_and_renews_before_expiry() {
+    let db = TestDb::new().await;
+    let app = test_app(&db, test_config(db.db_config.clone(), ServerMode::Full));
+
+    let username = unique_username("renew");
+    let password = "Passw0rd!test";
+    let user = accounts::create_user(&db.pool, "test", &username, Some(password))
+        .await
+        .expect("create test user");
+    let (preauth, csrf) = make_preauth(&app).await;
+    let preauth_cookie = format!("tosmerl_preauth={preauth}");
+    let response = send(
+        &app,
+        request(
+            Method::POST,
+            "/api/auth/login",
+            Some(&preauth_cookie),
+            Some(FRONTEND_ORIGIN),
+            Some(&csrf),
+            Some(json!({"username": username, "password": password})),
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let set_cookies: Vec<String> = response
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .map(|value| value.to_str().unwrap().to_string())
+        .collect();
+    let session_cookie_header = set_cookies
+        .iter()
+        .find(|cookie| cookie.starts_with("tosmerl_session="))
+        .expect("session cookie");
+    assert!(session_cookie_header.contains("Max-Age=2592000"));
+    assert!(session_cookie_header.contains("Expires="));
+    assert!(session_cookie_header.contains("GMT"));
+    assert!(session_cookie_header.contains("HttpOnly"));
+    assert!(session_cookie_header.contains("SameSite=Lax"));
+    let token = cookie_token(&response, "tosmerl_session").expect("session token");
+    let cookie = format!("tosmerl_session={token}");
+
+    let expires_at: DateTime<Utc> = sqlx::query_scalar(
+        "SELECT expires_at FROM sessions WHERE user_id = $1 AND kind = 'session'",
+    )
+    .bind(user.id)
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    let hours_left = (expires_at - Utc::now()).num_hours();
+    assert!(
+        (719..=721).contains(&hours_left),
+        "session should expire in about 30 days, got {hours_left}h"
+    );
+
+    // A fresh session is not rewritten on every request.
+    let fresh_me = send(
+        &app,
+        request(
+            Method::GET,
+            "/api/auth/me",
+            Some(&cookie),
+            None,
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(fresh_me.status(), StatusCode::OK);
+    assert!(fresh_me.headers().get_all(header::SET_COOKIE).iter().next().is_none());
+
+    // Simulate activity late in the 30-day window: the session and cookie renew.
+    sqlx::query(
+        "UPDATE sessions SET expires_at = now() + interval '2 days' WHERE user_id = $1 AND kind = 'session'",
+    )
+    .bind(user.id)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    let me = send(
+        &app,
+        request(
+            Method::GET,
+            "/api/auth/me",
+            Some(&cookie),
+            None,
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(me.status(), StatusCode::OK);
+    let renewed = me
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .find(|cookie| cookie.starts_with("tosmerl_session="))
+        .expect("renewed session cookie")
+        .to_string();
+    assert!(renewed.contains(&format!("tosmerl_session={token}")));
+    assert!(renewed.contains("Max-Age=2592000"));
+    assert!(renewed.contains("Expires="));
+
+    let renewed_expiry: DateTime<Utc> = sqlx::query_scalar(
+        "SELECT expires_at FROM sessions WHERE user_id = $1 AND kind = 'session'",
+    )
+    .bind(user.id)
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    let renewed_hours = (renewed_expiry - Utc::now()).num_hours();
+    assert!(
+        (719..=721).contains(&renewed_hours),
+        "renewed session should expire in about 30 days, got {renewed_hours}h"
+    );
 
     db.cleanup().await;
 }

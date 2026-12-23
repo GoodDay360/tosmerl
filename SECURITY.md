@@ -39,9 +39,11 @@ Please allow time for a patch before publishing details.
   material. `.env` files are ignored by Git; templates contain placeholders only. See
   [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md) for the complete mode-by-mode variable reference.
 - **Sessions.** Website authentication uses opaque HttpOnly, Secure-in-production, SameSite=Lax
-  session cookies without a `Domain` attribute. CSRF tokens are returned from an endpoint, not stored
-  in readable cookies. State-changing `/api` requests check both the exact `FRONTEND_URL` Origin and
-  the CSRF token. Unknown/expired sessions are rejected server-side.
+  session cookies without a `Domain` attribute. Sessions last 30 days and are renewed on authenticated
+  activity so active logins stay signed in for 30 days from last use; backend restarts and deploys do
+  not revoke them. CSRF tokens are returned from an endpoint, not stored in readable cookies.
+  State-changing `/api` requests check both the exact `FRONTEND_URL` Origin and the CSRF token.
+  Unknown/expired sessions are rejected server-side.
 - **External API tokens.** Tokens use the `tml_` prefix, are stored only as SHA-256 hashes with a
   short display prefix, are accepted only in the `Authorization: Bearer` header (never in URLs), and
   require expiry (30, 90 or 365 days). Users can hold at most 5 active tokens. `users.api_access_enabled`

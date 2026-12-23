@@ -8,7 +8,8 @@ proxy or rehost posters.
 ## Stack
 
 - Frontend: Vue 3, TypeScript, Vite, Vuetify, Tailwind CSS, Pinia, Vue Router, vue-i18n, AOS,
-  Animate.css, vite-plugin-webfont-dl
+  Animate.css, vite-plugin-webfont-dl, plus an installable PWA shell (web app manifest and a
+  precaching service worker generated at build time)
 - Backend: Rust, Axum, SQLx, clap, REST API
 - Database: PostgreSQL
 - Playback: provider embeds, plus a simple HTML video player for the personal library
@@ -167,10 +168,11 @@ production), its CSP sends `connect-src 'self'`. The browser therefore must call
 origin as the page: use relative `/api` or `https://app.example.com/api` when the page is served from
 `app.example.com`, and rebuild with that value. For truly different hostnames, leave `FRONTEND_DIST`
 empty on the backend and serve the built frontend from the app host (a static host or reverse proxy)
-with an equivalent CSP whose `connect-src` includes the API origin; keep `FRONTEND_URL` as the app
-origin. Changing only the two `.env` values without that hosting/CSP step is not sufficient for a
-static-host split deployment. Full setup details and reverse-proxy notes are in the Linux and Windows
-guides.
+with an equivalent CSP whose `connect-src` includes the API origin and whose `worker-src` and
+`manifest-src` allow `'self'` (the service worker at `/sw.js` and `/manifest.webmanifest` are
+same-origin); keep `FRONTEND_URL` as the app origin. Changing only the two `.env` values without
+that hosting/CSP step is not sufficient for a static-host split deployment. Full setup details and
+reverse-proxy notes are in the Linux and Windows guides.
 
 ## Simkl attribution and data rules
 

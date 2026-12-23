@@ -18,8 +18,8 @@ use crate::{
         session::{
             append_set_cookie, authenticate_preauth, authenticate_session, clear_preauth_cookie,
             clear_session_cookie, cookie_same_site_for, create_preauth, create_session_conn, delete_session_conn,
-            delete_sessions_for_user_conn, parse_cookie, preauth_cookie, secure_cookie_for,
-            session_cookie, PREAUTH_COOKIE, SESSION_COOKIE,
+            delete_sessions_for_user_conn, parse_cookie, preauth_cookie, renewed_session_cookie,
+            secure_cookie_for, session_cookie, PREAUTH_COOKIE, SESSION_COOKIE,
         },
     },
     client_ip::ClientIp,
@@ -308,12 +308,24 @@ async fn session_status(State(state): State<AppState>, headers: HeaderMap) -> Ap
             .await
             .map_err(ApiError::internal)?
         {
-            return Ok(json_response(json!({
+            let mut response = json_response(json!({
                 "authenticated": true,
                 "user": user_public_from_session(&session),
                 "csrf_token": session.csrf_token,
                 "must_change_password": session.must_change_password
-            })));
+            }));
+            if let Some(cookie) = renewed_session_cookie(
+                &state.pool,
+                session.session_id,
+                &token,
+                secure_cookie_for(&state.config),
+                cookie_same_site_for(&state.config),
+            )
+            .await
+            {
+                append_set_cookie(response.headers_mut(), cookie);
+            }
+            return Ok(response);
         }
     }
     Ok(json_response(json!({"authenticated": false})))
