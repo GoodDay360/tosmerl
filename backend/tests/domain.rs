@@ -1113,13 +1113,58 @@ async fn provider_routes_admin_provider_mappings_and_simkl_admin_routes() {
     )
     .await;
     assert_eq!(admin_providers.status(), StatusCode::OK);
+    let admin_providers_body = json_body(admin_providers).await;
+    assert_eq!(admin_providers_body["items"].as_array().unwrap().len(), 8);
+    assert_eq!(admin_providers_body["defaults"]["movie"], "framextv");
+    assert_eq!(admin_providers_body["defaults"]["tv"], "framextv");
+    assert_eq!(admin_providers_body["defaults"]["anime"], "framextv");
+
+    let patch_defaults = send(
+        &app,
+        request(
+            Method::PATCH,
+            "/api/admin/provider-defaults",
+            Some(&admin_cookie),
+            Some(&admin_csrf),
+            Some(json!({"anime": "anisrc", "movie": "vidsrc"})),
+        ),
+    )
+    .await;
+    assert_eq!(patch_defaults.status(), StatusCode::OK);
+    let defaults_body = json_body(patch_defaults).await;
+    assert_eq!(defaults_body["defaults"]["anime"], "anisrc");
+    assert_eq!(defaults_body["defaults"]["movie"], "vidsrc");
+    assert_eq!(defaults_body["defaults"]["tv"], "framextv");
+
+    let bad_default = send(
+        &app,
+        request(
+            Method::PATCH,
+            "/api/admin/provider-defaults",
+            Some(&admin_cookie),
+            Some(&admin_csrf),
+            Some(json!({"movie": "anisrc"})),
+        ),
+    )
+    .await;
+    assert_eq!(bad_default.status(), StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(
-        json_body(admin_providers).await["items"]
-            .as_array()
-            .unwrap()
-            .len(),
-        7
+        json_body(bad_default).await["error"]["details"]["field"],
+        "movie"
     );
+
+    let reset_defaults = send(
+        &app,
+        request(
+            Method::PATCH,
+            "/api/admin/provider-defaults",
+            Some(&admin_cookie),
+            Some(&admin_csrf),
+            Some(json!({"movie": "framextv", "tv": "framextv", "anime": "framextv"})),
+        ),
+    )
+    .await;
+    assert_eq!(reset_defaults.status(), StatusCode::OK);
 
     let patch_youtube = send(
         &app,
@@ -1341,6 +1386,52 @@ async fn provider_routes_admin_provider_mappings_and_simkl_admin_routes() {
         "MAPPING_NOT_FOUND"
     );
 
+    // Default providers cannot be deleted until reassigned; idle providers can be deleted.
+    let delete_default = send(
+        &app,
+        request(
+            Method::DELETE,
+            "/api/admin/providers/framextv",
+            Some(&admin_cookie),
+            Some(&admin_csrf),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(delete_default.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        json_body(delete_default).await["error"]["details"]["field"],
+        "provider"
+    );
+    let delete_idle = send(
+        &app,
+        request(
+            Method::DELETE,
+            "/api/admin/providers/superembed",
+            Some(&admin_cookie),
+            Some(&admin_csrf),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(delete_idle.status(), StatusCode::NO_CONTENT);
+    let repeat_provider_delete = send(
+        &app,
+        request(
+            Method::DELETE,
+            "/api/admin/providers/superembed",
+            Some(&admin_cookie),
+            Some(&admin_csrf),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(repeat_provider_delete.status(), StatusCode::NOT_FOUND);
+    assert_eq!(
+        json_body(repeat_provider_delete).await["error"]["code"],
+        "PROVIDER_NOT_FOUND"
+    );
+
     // Simkl admin status / refresh / cache clear.
     let refresh = send(
         &app,
@@ -1441,6 +1532,8 @@ async fn provider_routes_admin_provider_mappings_and_simkl_admin_routes() {
             .unwrap();
     for expected in [
         "admin.provider.update",
+        "admin.provider.delete",
+        "admin.provider_defaults.update",
         "admin.provider_mapping.create",
         "admin.provider_mapping.update",
         "admin.provider_mapping.delete",

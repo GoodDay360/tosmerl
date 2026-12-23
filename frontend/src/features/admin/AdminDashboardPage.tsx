@@ -19,7 +19,7 @@ import { usePreferencesStore } from '@/stores/preferences'
 import { useUiStore } from '@/stores/ui'
 import StatePanel from '@/components/common/StatePanel'
 import { Alert, Button, Card, Chip, Dialog, Icon, Select, Switch, Table, Tabs, TextField } from '@/components/ui'
-import type { AdminProvider, AdminStats, AdminUser, AuditLog, Mapping, MediaType } from '@/lib/types'
+import type { AdminProvider, AdminStats, AdminUser, AuditLog, Mapping, MediaType, ProviderDefaults } from '@/lib/types'
 import './AdminDashboardPage.css'
 
 type AdminTab = 'users' | 'providers' | 'mappings' | 'stats' | 'audit'
@@ -89,6 +89,8 @@ export default function AdminDashboardPage() {
   const [providers, setProviders] = createSignal<AdminProvider[]>([])
   const [providerDrafts, setProviderDrafts] = createSignal<Record<string, ProviderDraft>>({})
   const [providerSaving, setProviderSaving] = createSignal<string | null>(null)
+  const [providerDefaults, setProviderDefaults] = createSignal<ProviderDefaults>({ movie: '', tv: '', anime: '' })
+  const [defaultsSaving, setDefaultsSaving] = createSignal(false)
 
   const [mappingsLoading, setMappingsLoading] = createSignal(false)
   const [mappingsError, setMappingsError] = createSignal('')
@@ -147,6 +149,11 @@ export default function AdminDashboardPage() {
   })
   const [mappingBusy, setMappingBusy] = createSignal(false)
 
+  const providerOptionsFor = createMemo(() => (type: MediaType) =>
+    providers()
+      .filter((provider) => provider.supported_types.includes(type))
+      .map((provider) => ({ value: provider.id, title: provider.name }))
+  )
   const mappingProviders = createMemo(() => adminMappingProviders(providers()))
   const activeAdminCount = createMemo(() => users().filter((u) => u.role === 'admin' && !u.disabled_at).length)
   const lastAdminWarning = createMemo(() => activeAdminCount() <= 1)
@@ -195,9 +202,18 @@ export default function AdminDashboardPage() {
     setProvidersLoading(true)
     setProvidersError('')
     try {
-      const response = await api.get<{ items: AdminProvider[] }>('/admin/providers')
+      const response = await api.get<{ items: AdminProvider[]; defaults?: Partial<ProviderDefaults> }>(
+        '/admin/providers',
+      )
       const nextProviders = response.items ?? []
       setProviders(nextProviders)
+      const fallbackDefault = (type: MediaType) =>
+        nextProviders.find((provider) => provider.supported_types.includes(type))?.id ?? ''
+      setProviderDefaults({
+        movie: response.defaults?.movie ?? fallbackDefault('movie'),
+        tv: response.defaults?.tv ?? fallbackDefault('tv'),
+        anime: response.defaults?.anime ?? fallbackDefault('anime'),
+      })
       const drafts: Record<string, ProviderDraft> = {}
       for (const p of nextProviders) {
         drafts[p.id] = {
@@ -392,6 +408,34 @@ export default function AdminDashboardPage() {
     } finally {
       setProviderSaving(null)
     }
+  }
+
+  async function saveProviderDefaults(): Promise<void> {
+    setDefaultsSaving(true)
+    try {
+      const response = await api.patch<{ defaults: ProviderDefaults }>(
+        '/admin/provider-defaults',
+        providerDefaults(),
+      )
+      if (response.defaults) setProviderDefaults(response.defaults)
+      ui.notify(t('admin.providers.defaultsSaved'), 'success')
+    } catch (err) {
+      ui.notify(translateError(t, err), 'error')
+    } finally {
+      setDefaultsSaving(false)
+    }
+  }
+
+  function deleteProvider(provider: AdminProvider): void {
+    askConfirm(t('admin.providers.deleteConfirm', { name: provider.name }), async () => {
+      try {
+        await api.delete(`/admin/providers/${provider.id}`)
+        ui.notify(t('admin.providers.deleted'), 'success')
+        await loadProviders()
+      } catch (err) {
+        ui.notify(translateError(t, err), 'error')
+      }
+    })
   }
 
   function patchMappingForm(patch: Partial<MappingFormState>): void {
@@ -809,6 +853,54 @@ export default function AdminDashboardPage() {
             </Match>
             <Match when={true}>
               <div class="d-flex flex-column ga-3">
+                <Card class="fx-glass rounded-xl pa-4 pa-sm-5" disableRipple>
+                  <div class="d-flex flex-wrap align-center justify-space-between ga-3 mb-3">
+                    <h2 class="text-subtitle-1 font-weight-bold">{t('admin.providers.defaultsTitle')}</h2>
+                  </div>
+                  <div class="fx-provider-defaults d-flex flex-column flex-md-row flex-wrap align-end ga-3">
+                    <Select
+                      value={providerDefaults().movie}
+                      onChange={(value) =>
+                        setProviderDefaults((current) => ({ ...current, movie: String(value ?? '') }))
+                      }
+                      label={t('admin.providers.defaultMovie')}
+                      items={providerOptionsFor()('movie')}
+                      density="compact"
+                      hideDetails
+                      class="fx-default-provider-field"
+                    />
+                    <Select
+                      value={providerDefaults().tv}
+                      onChange={(value) =>
+                        setProviderDefaults((current) => ({ ...current, tv: String(value ?? '') }))
+                      }
+                      label={t('admin.providers.defaultTv')}
+                      items={providerOptionsFor()('tv')}
+                      density="compact"
+                      hideDetails
+                      class="fx-default-provider-field"
+                    />
+                    <Select
+                      value={providerDefaults().anime}
+                      onChange={(value) =>
+                        setProviderDefaults((current) => ({ ...current, anime: String(value ?? '') }))
+                      }
+                      label={t('admin.providers.defaultAnime')}
+                      items={providerOptionsFor()('anime')}
+                      density="compact"
+                      hideDetails
+                      class="fx-default-provider-field"
+                    />
+                    <Button
+                      color="primary"
+                      rounded="pill"
+                      loading={defaultsSaving()}
+                      onClick={() => void saveProviderDefaults()}
+                    >
+                      {t('admin.providers.saveDefaults')}
+                    </Button>
+                  </div>
+                </Card>
                 <For each={providers()}>
                   {(provider) => (
                     <Card class="fx-glass rounded-xl pa-4 pa-sm-5" disableRipple>
@@ -856,16 +948,28 @@ export default function AdminDashboardPage() {
                             </span>
                           </div>
                         </div>
-                        <Show when={providerDrafts()[provider.id]}>
-                          <Switch
-                            checked={providerDrafts()[provider.id]?.enabled ?? false}
-                            onChange={(checked) => updateProviderDraft(provider.id, { enabled: checked })}
-                            label={t('admin.providers.enabled')}
-                            color="primary"
-                            hideDetails
-                            inset
-                          />
-                        </Show>
+                        <div class="d-flex flex-wrap align-center ga-2">
+                          <Show when={providerDrafts()[provider.id]}>
+                            <Switch
+                              checked={providerDrafts()[provider.id]?.enabled ?? false}
+                              onChange={(checked) => updateProviderDraft(provider.id, { enabled: checked })}
+                              label={t('admin.providers.enabled')}
+                              color="primary"
+                              hideDetails
+                              inset
+                            />
+                          </Show>
+                          <Button
+                            size="small"
+                            variant="tonal"
+                            color="error"
+                            rounded="pill"
+                            prependIcon={mdiDelete}
+                            onClick={() => deleteProvider(provider)}
+                          >
+                            {t('common.delete')}
+                          </Button>
+                        </div>
                       </div>
                       <Show when={providerDrafts()[provider.id]}>
                         <div class="fx-provider-fields d-flex flex-column flex-md-row flex-wrap align-start ga-3 mt-3">

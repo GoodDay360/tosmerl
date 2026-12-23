@@ -34,6 +34,7 @@ struct ResolveQuery {
     media_type: String,
     season: Option<String>,
     episode: Option<String>,
+    audio: Option<String>,
     provider_id: Option<String>,
 }
 
@@ -47,6 +48,7 @@ async fn resolve_provider(
         &query.media_type,
         query.season.as_deref(),
         query.episode.as_deref(),
+        query.audio.as_deref(),
         query.provider_id.as_deref(),
     )?;
     let response =

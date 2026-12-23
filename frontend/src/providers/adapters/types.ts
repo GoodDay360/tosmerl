@@ -26,6 +26,8 @@ export interface ProviderAdapter {
   capabilities: Capabilities
   sourceType: 'direct'
   allowedOrigins: readonly string[]
+  externalAudioSwitch?: boolean
+  readyOnLoad?: boolean
   buildEmbedUrl(source: ResolveSource): string | null
   createState?: () => AdapterParseState
   parseData(data: unknown, state?: AdapterParseState): ProviderInbound | null

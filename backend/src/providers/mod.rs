@@ -69,6 +69,22 @@ pub const PROVIDERS: &[ProviderMeta] = &[
         default_priority: 10,
     },
     ProviderMeta {
+        id: "anisrc",
+        name: "AniSrc",
+        supported_types: &["anime"],
+        capabilities: ProviderCapabilities {
+            progress: true,
+            seek: false,
+            resume: false,
+            subtitles: true,
+        },
+        resolution_mode: ResolutionMode::ExternalId,
+        allowed_origins: &["https://anisrc.ru"],
+        default_base_url: Some("https://anisrc.ru"),
+        supports_admin_mappings: false,
+        default_priority: 11,
+    },
+    ProviderMeta {
         id: "vidsrc",
         name: "VidSrc",
         supported_types: &["movie", "tv"],
@@ -237,6 +253,27 @@ pub struct AdminProvider {
     pub rights_source: Option<String>,
     pub rights_url: Option<String>,
     pub supports_admin_mappings: bool,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct ProviderDefaults {
+    pub movie: String,
+    pub tv: String,
+    pub anime: String,
+}
+
+pub async fn load_provider_defaults(pool: &PgPool) -> Result<ProviderDefaults, sqlx::Error> {
+    sqlx::query_as::<_, ProviderDefaults>(
+        r#"
+        SELECT
+            COALESCE(MAX(provider_id) FILTER (WHERE media_type = 'movie'), 'framextv') AS movie,
+            COALESCE(MAX(provider_id) FILTER (WHERE media_type = 'tv'), 'framextv') AS tv,
+            COALESCE(MAX(provider_id) FILTER (WHERE media_type = 'anime'), 'framextv') AS anime
+        FROM provider_type_defaults
+        "#,
+    )
+    .fetch_one(pool)
+    .await
 }
 
 impl AdminProvider {
@@ -459,6 +496,7 @@ pub struct ResolveTarget {
     pub media_type: String,
     pub season: Option<i32>,
     pub episode: Option<i32>,
+    pub audio: Option<String>,
     pub provider_id: Option<String>,
 }
 
@@ -541,6 +579,7 @@ pub fn parse_resolve_target(
     media_type: &str,
     season_raw: Option<&str>,
     episode_raw: Option<&str>,
+    audio_raw: Option<&str>,
     provider_id: Option<&str>,
 ) -> Result<ResolveTarget, ApiError> {
     let simkl_id = parse_title_ref(title_ref).map_err(ApiError::from)?;
@@ -582,6 +621,19 @@ pub fn parse_resolve_target(
             }
         }
     }
+    let audio = match audio_raw
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        None => None,
+        Some("sub") => Some("sub".to_string()),
+        Some("dub") => Some("dub".to_string()),
+        Some(_) => {
+            return Err(invalid_query("audio", "audio must be sub or dub"));
+        }
+    };
     let provider_id = provider_id
         .map(str::trim)
         .filter(|value| !value.is_empty())
@@ -591,6 +643,7 @@ pub fn parse_resolve_target(
         media_type,
         season,
         episode,
+        audio,
         provider_id,
     })
 }
@@ -650,6 +703,7 @@ fn build_external_provider_url(
     let base = base_url.or(meta.default_base_url)?;
     match meta.id {
         "framextv" => build_frame_tv_url(base, target, tmdb_id, anilist_id),
+        "anisrc" => build_anisrc_url(base, target, anilist_id),
         "vidsrc" => {
             let id = external_provider_id(tmdb_id, imdb_id)?;
             match target.media_type.as_str() {
@@ -699,6 +753,29 @@ fn build_external_provider_url(
         }
         _ => None,
     }
+}
+
+fn build_anisrc_url(
+    base: &str,
+    target: &ResolveTarget,
+    anilist_id: Option<&str>,
+) -> Option<String> {
+    if target.media_type != "anime" {
+        return None;
+    }
+    let anilist = anilist_id?.trim();
+    if !is_numeric_external_id(anilist) {
+        return None;
+    }
+    let episode = target.episode?;
+    if !(1..=99_999).contains(&episode) {
+        return None;
+    }
+    let audio = target.audio.as_deref().unwrap_or("sub");
+    if !matches!(audio, "sub" | "dub") {
+        return None;
+    }
+    Some(format!("{base}/embed/anime/{anilist}/{episode}-{audio}"))
 }
 
 fn build_frame_tv_url(
@@ -1191,9 +1268,19 @@ pub async fn resolve_providers(
             .then_with(|| left.provider_id.cmp(&right.provider_id))
     });
 
+    let defaults = load_provider_defaults(pool)
+        .await
+        .map_err(ApiError::internal)?;
+    let default_provider = match title_row.media_type.as_str() {
+        "movie" => defaults.movie.as_str(),
+        "tv" => defaults.tv.as_str(),
+        "anime" => defaults.anime.as_str(),
+        _ => "",
+    };
     let selected_provider_id = sources
         .iter()
-        .find(|source| !source.is_trailer)
+        .find(|source| !source.is_trailer && source.provider_id == default_provider)
+        .or_else(|| sources.iter().find(|source| !source.is_trailer))
         .map(|source| source.provider_id.clone());
     let availability = if selected_provider_id.is_some() {
         "playable"

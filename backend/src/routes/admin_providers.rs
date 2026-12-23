@@ -25,7 +25,8 @@ use crate::{
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/providers", get(list_providers))
-        .route("/providers/{id}", patch(update_provider))
+        .route("/providers/{id}", patch(update_provider).delete(delete_provider))
+        .route("/provider-defaults", patch(update_provider_defaults))
         .route(
             "/provider-mappings",
             get(list_mappings).post(create_mapping),
@@ -34,6 +35,14 @@ pub fn router() -> Router<AppState> {
             "/provider-mappings/{id}",
             patch(update_mapping).delete(delete_mapping),
         )
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProviderDefaultsPatchBody {
+    movie: Option<String>,
+    tv: Option<String>,
+    anime: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -296,7 +305,179 @@ async fn list_providers(
     let items = providers::list_admin_providers(&state.pool)
         .await
         .map_err(ApiError::internal)?;
-    Ok(Json(json!({ "items": items })))
+    let defaults = providers::load_provider_defaults(&state.pool)
+        .await
+        .map_err(ApiError::internal)?;
+    Ok(Json(json!({ "items": items, "defaults": defaults })))
+}
+
+fn validate_default_provider(media_type: &str, provider_id: &str) -> ApiResult<String> {
+    let trimmed = provider_id.trim();
+    let Some(meta) = find_provider(trimmed) else {
+        return Err(validation_error(
+            media_type,
+            "default provider must be a known provider",
+        ));
+    };
+    if !meta.supported_types.contains(&media_type) {
+        return Err(validation_error(
+            media_type,
+            "default provider does not support this media type",
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+async fn update_provider_defaults(
+    State(state): State<AppState>,
+    admin: AdminContext,
+    Extension(client_ip): Extension<ClientIp>,
+    payload: Result<Json<ProviderDefaultsPatchBody>, JsonRejection>,
+) -> ApiResult<Json<Value>> {
+    let context = admin.0;
+    let body = parse_json(payload)?;
+    if body.movie.is_none() && body.tv.is_none() && body.anime.is_none() {
+        return Err(validation_error(
+            "request",
+            "At least one default provider field is required",
+        ));
+    }
+    let before = providers::load_provider_defaults(&state.pool)
+        .await
+        .map_err(ApiError::internal)?;
+    let movie = match body.movie.as_deref() {
+        Some(value) => validate_default_provider("movie", value)?,
+        None => before.movie.clone(),
+    };
+    let tv = match body.tv.as_deref() {
+        Some(value) => validate_default_provider("tv", value)?,
+        None => before.tv.clone(),
+    };
+    let anime = match body.anime.as_deref() {
+        Some(value) => validate_default_provider("anime", value)?,
+        None => before.anime.clone(),
+    };
+
+    let mut tx = state.pool.begin().await.map_err(ApiError::internal)?;
+    for (media_type, provider_id) in [("movie", &movie), ("tv", &tv), ("anime", &anime)] {
+        sqlx::query(
+            r#"
+            INSERT INTO provider_type_defaults (media_type, provider_id, updated_at)
+            VALUES ($1, $2, now())
+            ON CONFLICT (media_type) DO UPDATE
+            SET provider_id = EXCLUDED.provider_id, updated_at = now()
+            "#,
+        )
+        .bind(media_type)
+        .bind(provider_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(ApiError::internal)?;
+    }
+    audit_admin(
+        &mut tx,
+        &context,
+        "admin.provider_defaults.update",
+        Some("provider_defaults"),
+        None,
+        Some("defaults"),
+        Some("provider-defaults"),
+        json!({
+            "before": before,
+            "after": { "movie": movie, "tv": tv, "anime": anime },
+        }),
+        client_ip.0,
+    )
+    .await?;
+    tx.commit().await.map_err(ApiError::internal)?;
+    Ok(Json(json!({
+        "defaults": { "movie": movie, "tv": tv, "anime": anime }
+    })))
+}
+
+async fn delete_provider(
+    State(state): State<AppState>,
+    admin: AdminContext,
+    Extension(client_ip): Extension<ClientIp>,
+    Path(provider_id): Path<String>,
+) -> ApiResult<StatusCode> {
+    let context = admin.0;
+    if find_provider(&provider_id).is_none() {
+        return Err(provider_not_found());
+    }
+    let mut tx = state.pool.begin().await.map_err(ApiError::internal)?;
+    let existing = sqlx::query_as::<_, ProviderDbRow>(
+        r#"
+        SELECT name, enabled, priority, base_url, rights_source, rights_url
+        FROM providers
+        WHERE id = $1
+        FOR UPDATE
+        "#,
+    )
+    .bind(&provider_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(ApiError::internal)?
+    .ok_or_else(provider_not_found)?;
+
+    let default_types: Vec<String> = sqlx::query_scalar(
+        "SELECT media_type FROM provider_type_defaults WHERE provider_id = $1 ORDER BY media_type",
+    )
+    .bind(&provider_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(ApiError::internal)?;
+    if !default_types.is_empty() {
+        return Err(validation_error(
+            "provider",
+            &format!(
+                "provider is the default for {}; change defaults first",
+                default_types.join(", ")
+            ),
+        ));
+    }
+    let mapping_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM provider_mappings WHERE provider_id = $1",
+    )
+    .bind(&provider_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(ApiError::internal)?;
+    if mapping_count > 0 {
+        return Err(validation_error(
+            "provider",
+            "provider still has mappings; delete mappings first",
+        ));
+    }
+
+    sqlx::query("DELETE FROM providers WHERE id = $1")
+        .bind(&provider_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(ApiError::internal)?;
+    audit_admin(
+        &mut tx,
+        &context,
+        "admin.provider.delete",
+        Some("provider"),
+        None,
+        Some(&existing.name),
+        Some(&provider_id),
+        json!({
+            "before": {
+                "name": existing.name,
+                "enabled": existing.enabled,
+                "priority": existing.priority,
+                "base_url": existing.base_url,
+                "rights_source": existing.rights_source,
+                "rights_url": existing.rights_url,
+            },
+        }),
+        client_ip.0,
+    )
+    .await?;
+    tx.commit().await.map_err(ApiError::internal)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn update_provider(

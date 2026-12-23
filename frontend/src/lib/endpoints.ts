@@ -87,6 +87,8 @@ export function providerDisplayName(providerId: string): string {
   switch (providerId) {
     case 'framextv':
       return 'frameXTV'
+    case 'anisrc':
+      return 'AniSrc'
     case 'vidsrc':
       return 'VidSrc'
     case 'superembed':

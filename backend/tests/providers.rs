@@ -130,6 +130,7 @@ fn target(
         media_type: media_type.to_string(),
         season,
         episode,
+        audio: None,
         provider_id: None,
     }
 }
@@ -144,6 +145,7 @@ async fn registry_matches_frontend_contract_and_origins() {
         ids,
         vec![
             "framextv",
+            "anisrc",
             "vidsrc",
             "superembed",
             "youtube",
@@ -162,6 +164,18 @@ async fn registry_matches_frontend_contract_and_origins() {
     assert_eq!(framextv.resolution_mode, ResolutionMode::ExternalId);
     assert!(!framextv.supports_admin_mappings);
     assert_eq!(framextv.default_priority, 10);
+
+    let anisrc = providers::find_provider("anisrc").unwrap();
+    assert_eq!(anisrc.name, "AniSrc");
+    assert_eq!(anisrc.supported_types, &["anime"]);
+    assert_eq!(anisrc.allowed_origins, &["https://anisrc.ru"]);
+    assert_eq!(anisrc.resolution_mode, ResolutionMode::ExternalId);
+    assert!(anisrc.capabilities.progress);
+    assert!(!anisrc.capabilities.seek);
+    assert!(!anisrc.capabilities.resume);
+    assert!(anisrc.capabilities.subtitles);
+    assert!(!anisrc.supports_admin_mappings);
+    assert_eq!(anisrc.default_priority, 11);
 
     let vidsrc = providers::find_provider("vidsrc").unwrap();
     assert_eq!(vidsrc.name, "VidSrc");
@@ -274,11 +288,50 @@ async fn framextv_builds_movie_tv_and_anime_urls_from_stored_ids() {
     )
     .await
     .expect("anime resolve");
-    assert_eq!(anime_resp.sources.len(), 1);
+    assert_eq!(anime_resp.sources.len(), 2);
     assert_eq!(
         anime_resp.sources[0].url,
         "https://framextv.app/embed/anime/1?type=anime&id=1&season=1&episode=1"
     );
+    assert_eq!(anime_resp.sources[1].provider_id, "anisrc");
+    assert_eq!(
+        anime_resp.sources[1].url,
+        "https://anisrc.ru/embed/anime/1/1-sub"
+    );
+    assert_eq!(
+        anime_resp.sources[1].allowed_origins,
+        vec!["https://anisrc.ru"]
+    );
+    assert!(anime_resp.sources[1].capabilities.progress);
+    assert!(!anime_resp.sources[1].capabilities.seek);
+
+    let mut dub_target = target("simkl:1003", "anime", Some(1), Some(2));
+    dub_target.audio = Some("dub".to_string());
+    let dub_resp =
+        providers::resolve_providers(&db.pool, Some("http://localhost:5173"), dub_target)
+            .await
+            .expect("anime dub resolve");
+    let anisrc_dub = dub_resp
+        .sources
+        .iter()
+        .find(|source| source.provider_id == "anisrc")
+        .unwrap();
+    assert_eq!(anisrc_dub.url, "https://anisrc.ru/embed/anime/1/2-dub");
+
+    sqlx::query(
+        "UPDATE provider_type_defaults SET provider_id = 'anisrc' WHERE media_type = 'anime'",
+    )
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    let default_resp = providers::resolve_providers(
+        &db.pool,
+        Some("http://localhost:5173"),
+        target("simkl:1003", "anime", Some(1), Some(1)),
+    )
+    .await
+    .expect("anime default resolve");
+    assert_eq!(default_resp.selected_provider_id.as_deref(), Some("anisrc"));
     db.cleanup().await;
 }
 
@@ -581,15 +634,25 @@ async fn blocked_and_disabled_providers_are_skipped_and_filter_errors_are_stable
     assert_eq!(error.code(), "PROVIDER_NOT_FOUND");
     assert_eq!(error.status_code(), axum::http::StatusCode::NOT_FOUND);
 
-    let parsed =
-        parse_resolve_target("simkl:1301", "movie", None, None, None).expect("parse valid target");
+    let parsed = parse_resolve_target("simkl:1301", "movie", None, None, None, None)
+        .expect("parse valid target");
     assert_eq!(parsed.title_ref, "simkl:1301");
     let bad_ref =
-        parse_resolve_target("simkl:01", "movie", None, None, None).expect_err("invalid ref");
+        parse_resolve_target("simkl:01", "movie", None, None, None, None).expect_err("invalid ref");
     assert_eq!(bad_ref.code(), "TITLE_REF_INVALID");
-    let bad_slot = parse_resolve_target("simkl:1301", "tv", Some("1"), None, None)
+    let bad_slot = parse_resolve_target("simkl:1301", "tv", Some("1"), None, None, None)
         .expect_err("season without episode");
     assert_eq!(bad_slot.code(), "VALIDATION_ERROR");
+    let bad_audio = parse_resolve_target(
+        "simkl:1301",
+        "anime",
+        Some("1"),
+        Some("1"),
+        Some("raw"),
+        None,
+    )
+    .expect_err("invalid audio");
+    assert_eq!(bad_audio.code(), "INVALID_QUERY");
     let _ = title;
     db.cleanup().await;
 }
@@ -604,6 +667,7 @@ async fn enabled_origins_and_csp_include_framextv_media_src_and_no_wildcards() {
         origins,
         vec![
             "https://framextv.app",
+            "https://anisrc.ru",
             "https://vidsrc.to",
             "https://multiembed.mov",
             "https://streamingnow.mov"
@@ -614,10 +678,10 @@ async fn enabled_origins_and_csp_include_framextv_media_src_and_no_wildcards() {
     assert!(csp.contains("font-src 'self'"));
     assert!(csp.contains("img-src 'self' data: https://simkl.in"));
     assert!(csp.contains(
-        "frame-src https://framextv.app https://vidsrc.to https://multiembed.mov https://streamingnow.mov"
+        "frame-src https://framextv.app https://anisrc.ru https://vidsrc.to https://multiembed.mov https://streamingnow.mov"
     ));
     assert!(csp.contains(
-        "media-src 'self' blob: https://framextv.app https://vidsrc.to https://multiembed.mov https://streamingnow.mov"
+        "media-src 'self' blob: https://framextv.app https://anisrc.ru https://vidsrc.to https://multiembed.mov https://streamingnow.mov"
     ));
     assert!(!csp.contains('*'));
 

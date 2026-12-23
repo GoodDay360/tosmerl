@@ -20,6 +20,7 @@ import ProviderPlayer from '@/components/player/ProviderPlayer'
 import DirectVideoPlayer from '@/components/player/DirectVideoPlayer'
 import { Alert, Button, Card, Chip, Icon, List, ListItem, ProgressCircular } from '@/components/ui'
 import type {
+  AudioVariant,
   Capabilities,
   Episode,
   MediaType,
@@ -63,6 +64,9 @@ export default function WatchPage() {
     return Number.isFinite(n) && n >= 1 ? Math.trunc(n) : 1
   })
   const restartRequested = createMemo(() => queryString(location.query.restart) === '1')
+  const [audio, setAudio] = createSignal<AudioVariant>(
+    queryString(location.query.audio) === 'dub' ? 'dub' : 'sub',
+  )
 
   const [detail, setDetail] = createSignal<TitleDetail | null>(null)
   const [episodes, setEpisodes] = createSignal<Episode[]>([])
@@ -94,14 +98,18 @@ export default function WatchPage() {
   const allPlayableSources = createMemo(() => orderedPlayableSources(resolveData()?.sources ?? [], []))
   const serverLabels = createMemo(() => {
     const labels = new Map<string, string>()
-    allPlayableSources().forEach((source, index) => {
-      labels.set(source.provider_id, t('watch.serverLabel', { number: index + 1 }))
+    allPlayableSources().forEach((source) => {
+      labels.set(source.provider_id, t('watch.serverLabel', { number: source.priority }))
     })
     return labels
   })
   function serverLabel(providerId: string): string {
     return serverLabels().get(providerId) ?? t('watch.serverLabel', { number: 1 })
   }
+  const providerNeedsAudioSwitch = createMemo(() => {
+    const id = selectedProviderId()
+    return Boolean(id && getAdapter(id)?.externalAudioSwitch)
+  })
   const playableSources = createMemo(() => orderedPlayableSources(resolveData()?.sources ?? [], failedProviderIds()))
   const failedSources = createMemo(() =>
     (resolveData()?.sources ?? []).filter((s) => failedProviderIds().includes(s.provider_id)),
@@ -222,7 +230,9 @@ export default function WatchPage() {
     const sources = playableSources()
     if (!sources.length) return
     const queryProvider = queryString(location.query.provider) ?? null
-    const preferred = (queryProvider && sources.find((s) => s.provider_id === queryProvider)) || sources[0]
+    const preferredProviderId = queryProvider ?? resolveData()?.selected_provider_id ?? null
+    const preferred =
+      (preferredProviderId && sources.find((s) => s.provider_id === preferredProviderId)) || sources[0]
     selectSource(preferred, 'initial')
     if (initialProgress()?.watched) setWatchedLocally(true)
   }
@@ -322,16 +332,21 @@ export default function WatchPage() {
     }
   }
 
+  function resolveQuery(): Record<string, string | number> {
+    const query: Record<string, string | number> = { title_ref: titleRef(), type: type() }
+    if (isSeries()) {
+      query.season = season() ?? 1
+      query.episode = episode() ?? 1
+      query.audio = audio()
+    }
+    return query
+  }
+
   async function loadResolve(): Promise<void> {
     const seq = ++resolveSeq
     setResolveLoading(true)
     try {
-      const query: Record<string, string | number> = { title_ref: titleRef(), type: type() }
-      if (isSeries()) {
-        query.season = season() ?? 1
-        query.episode = episode() ?? 1
-      }
-      const response = await api.get<ResolveResponse>('/providers/resolve', query)
+      const response = await api.get<ResolveResponse>('/providers/resolve', resolveQuery())
       if (seq !== resolveSeq) return
       setResolveData(response)
     } catch (err) {
@@ -340,6 +355,37 @@ export default function WatchPage() {
     } finally {
       if (seq === resolveSeq) setResolveLoading(false)
     }
+  }
+
+  async function reloadActiveSource(): Promise<void> {
+    const seq = ++resolveSeq
+    setResolveLoading(true)
+    try {
+      const response = await api.get<ResolveResponse>('/providers/resolve', resolveQuery())
+      if (seq !== resolveSeq) return
+      setResolveData(response)
+      const currentId = selectedProviderId()
+      const next = orderedPlayableSources(response.sources ?? [], failedProviderIds()).find(
+        (source) => source.provider_id === currentId,
+      )
+      if (next) {
+        setActiveSource(next)
+        setActiveCapabilities(capabilitiesFor(next))
+      } else if (!error()) {
+        trySelectInitial()
+      }
+    } catch (err) {
+      if (seq !== resolveSeq) return
+      ui.notify(translateError(t, err), 'error')
+    } finally {
+      if (seq === resolveSeq) setResolveLoading(false)
+    }
+  }
+
+  async function changeAudio(next: AudioVariant): Promise<void> {
+    if (audio() === next) return
+    setAudio(next)
+    await reloadActiveSource()
   }
 
   async function load(): Promise<void> {
@@ -526,7 +572,7 @@ export default function WatchPage() {
                     </div>
                   </Show>
 
-                  <Card class="fx-player-shell overflow-hidden">
+                  <Card class="fx-player-shell overflow-hidden position-relative">
                     <Show
                       when={!resolveLoading()}
                       fallback={
@@ -640,6 +686,28 @@ export default function WatchPage() {
                           </Show>
                         </Match>
                       </Switch>
+                    </Show>
+                    <Show when={!resolveLoading() && activeSource() && providerNeedsAudioSwitch()}>
+                      <div class="fx-player-audio-switch" role="group" aria-label={t('watch.audioLanguage')}>
+                        <button
+                          type="button"
+                          class="fx-player-audio-btn"
+                          classList={{ 'is-active': audio() === 'sub' }}
+                          aria-pressed={audio() === 'sub'}
+                          onClick={() => void changeAudio('sub')}
+                        >
+                          {t('watch.audioSub')}
+                        </button>
+                        <button
+                          type="button"
+                          class="fx-player-audio-btn"
+                          classList={{ 'is-active': audio() === 'dub' }}
+                          aria-pressed={audio() === 'dub'}
+                          onClick={() => void changeAudio('dub')}
+                        >
+                          {t('watch.audioDub')}
+                        </button>
+                      </div>
                     </Show>
                   </Card>
 

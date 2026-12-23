@@ -188,12 +188,15 @@ coalesced, and stale copies are served for a bounded window during outages or ra
 
 Embed playback currently uses direct providers: YouTube, Vimeo and Internet Archive mappings, the
 built-in Personal Library provider (`personal_library`) for admin-mapped direct HTML5 media URLs or
-local paths, plus the frameXTV embed provider (`https://framextv.app`) resolved from stored Simkl
-external IDs. Personal Library starts disabled until an admin enables it, attests rights and maps a
-title; it supports progress, seek and resume. Only titles a provider is permitted to show are mapped.
-When no provider is playable, the watch page shows **Where to watch** from stored Simkl links and
-non-playable HTTPS provider mapping URLs; if that list is empty it shows **Not available**. Torrent
-source support is reserved as a disabled interface for a later phase and is not built.
+local paths, plus the frameXTV (`https://framextv.app`) and anime-only AniSrc (`https://anisrc.ru`)
+embed providers resolved from stored Simkl external IDs. AniSrc uses the watch page's external
+SUB/DUB switch because its embed URL encodes the audio track. Admins can configure a separate
+default provider for movies, TV and anime in the dashboard. Personal Library starts disabled until an
+admin enables it, attests rights and maps a title; it supports progress, seek and resume. Only titles
+a provider is permitted to show are mapped. When no provider is playable, the watch page shows
+**Where to watch** from stored Simkl links and non-playable HTTPS provider mapping URLs; if that list
+is empty it shows **Not available**. Torrent source support is reserved as a disabled interface for a
+later phase and is not built.
 
 ## Documentation
 

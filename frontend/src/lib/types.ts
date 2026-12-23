@@ -1,4 +1,5 @@
 export type MediaType = 'movie' | 'tv' | 'anime'
+export type AudioVariant = 'sub' | 'dub'
 export type Flavor = 'latte' | 'frappe' | 'macchiato' | 'mocha'
 export type ThemeMode = Flavor | 'system'
 export type Accent =
@@ -222,6 +223,12 @@ export interface AdminUser {
   active_tokens?: number
   created_at?: string
   last_login_at?: string | null
+}
+
+export interface ProviderDefaults {
+  movie: string
+  tv: string
+  anime: string
 }
 
 export interface AdminProvider extends ProviderInfo {

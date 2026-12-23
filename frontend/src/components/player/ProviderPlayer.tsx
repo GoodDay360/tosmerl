@@ -133,7 +133,7 @@ export default function ProviderPlayer(props: ProviderPlayerProps) {
   }
 
   function onIframeLoad(): void {
-    if (isArchive() || capabilities().progress === false) markReady()
+    if (isArchive() || capabilities().progress === false || adapter()?.readyOnLoad) markReady()
   }
 
   function startLoading(): void {
@@ -173,7 +173,7 @@ export default function ProviderPlayer(props: ProviderPlayerProps) {
           src={embedUrl() ?? undefined}
           title={iframeTitle()}
           class="fx-player-iframe w-full h-full border-0 d-block"
-          allow="fullscreen; picture-in-picture"
+          allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
           referrerpolicy="strict-origin-when-cross-origin"
           allowfullscreen
           onLoad={onIframeLoad}

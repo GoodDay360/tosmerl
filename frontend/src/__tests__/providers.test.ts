@@ -39,6 +39,7 @@ function msg(data: unknown, eventOrigin = origin, eventSource: unknown = iframeW
 describe('provider registry', () => {
   it('registers frameXTV and the first-party adapters', () => {
     expect(adapters.map((a) => a.id).sort()).toEqual([
+      'anisrc',
       'framextv',
       'internet_archive',
       'superembed',
@@ -47,6 +48,8 @@ describe('provider registry', () => {
       'youtube',
     ])
     expect(getAdapter('framextv')?.allowedOrigins).toEqual(['https://framextv.app'])
+    expect(getAdapter('anisrc')?.allowedOrigins).toEqual(['https://anisrc.ru'])
+    expect(getAdapter('anisrc')?.externalAudioSwitch).toBe(true)
     expect(getAdapter('internet_archive')?.capabilities.progress).toBe(false)
     expect(getAdapter('mystery')).toBeNull()
   })
@@ -232,6 +235,30 @@ describe('postMessage verification and provider parsing', () => {
       type: 'player',
       event: { event: 'ended', position: 600, duration: 600 },
     })
+  })
+
+  it('parses AniSrc player events and accepts its origin only', () => {
+    const state: AdapterParseState = {}
+    const parse = (data: unknown, eventOrigin = 'https://anisrc.ru', eventSource: unknown = iframeWindow) =>
+      parseProviderMessage('anisrc', { origin: eventOrigin, source: eventSource, data }, iframeWindow, ['https://anisrc.ru'], state)
+    expect(parse({ type: 'PLAYER_EVENT', data: { player_status: 'playing', player_progress: 12, player_duration: 120 } })).toEqual({
+      type: 'player',
+      event: { event: 'play', position: 12, duration: 120 },
+    })
+    expect(parse({ type: 'PLAYER_EVENT', data: { player_status: 'playing', player_progress: 30, player_duration: 120 } })).toEqual({
+      type: 'player',
+      event: { event: 'time', position: 30, duration: 120 },
+    })
+    expect(parse({ type: 'PLAYER_EVENT', data: { player_status: 'paused', player_progress: 31, player_duration: 120 } })).toEqual({
+      type: 'player',
+      event: { event: 'pause', position: 31, duration: 120 },
+    })
+    expect(parse({ type: 'PLAYER_EVENT', data: { player_status: 'completed', player_progress: 120, player_duration: 120 } })).toEqual({
+      type: 'player',
+      event: { event: 'ended', position: 120, duration: 120 },
+    })
+    expect(parse({ type: 'PLAYER_TITLE', title: 'Test Anime' })).toEqual({ type: 'ready' })
+    expect(parse({ type: 'PLAYER_EVENT', data: { player_status: 'playing', player_progress: 1, player_duration: 10 } }, 'https://evil.example')).toBeNull()
   })
 
   it('keeps frameXTV last duration per player state', () => {

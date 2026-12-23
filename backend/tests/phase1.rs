@@ -869,7 +869,7 @@ async fn admin_bootstrap_last_admin_category_cap_and_provider_seed() {
     .await;
     assert!(over_cap.is_err());
 
-    // Provider seeds: frameXTV default plus VidSrc and SuperEmbed; others disabled.
+    // Provider seeds: frameXTV, AniSrc, VidSrc and SuperEmbed enabled; others disabled.
     let providers: Vec<(String, bool, i32, Option<String>)> = sqlx::query_as(
         "SELECT id, enabled, priority, rights_source FROM providers ORDER BY priority",
     )
@@ -884,23 +884,31 @@ async fn admin_bootstrap_last_admin_category_cap_and_provider_seed() {
         .as_deref()
         .unwrap()
         .contains("https://framextv.app/api"));
-    assert_eq!(providers[1].0, "vidsrc");
+    assert_eq!(providers[1].0, "anisrc");
     assert!(providers[1].1);
-    assert_eq!(providers[1].2, 15);
+    assert_eq!(providers[1].2, 11);
     assert!(providers[1]
         .3
         .as_deref()
         .unwrap()
-        .contains("https://vidsrc.to"));
-    assert_eq!(providers[2].0, "superembed");
+        .contains("https://anisrc.ru/docs"));
+    assert_eq!(providers[2].0, "vidsrc");
     assert!(providers[2].1);
-    assert_eq!(providers[2].2, 16);
+    assert_eq!(providers[2].2, 15);
     assert!(providers[2]
         .3
         .as_deref()
         .unwrap()
+        .contains("https://vidsrc.to"));
+    assert_eq!(providers[3].0, "superembed");
+    assert!(providers[3].1);
+    assert_eq!(providers[3].2, 16);
+    assert!(providers[3]
+        .3
+        .as_deref()
+        .unwrap()
         .contains("https://www.superembed.stream"));
-    assert!(providers[3..].iter().all(|(_, enabled, _, _)| !enabled));
+    assert!(providers[4..].iter().all(|(_, enabled, _, _)| !enabled));
 
     // Audit bootstrap record exists.
     let audit_count: i64 = sqlx::query_scalar(

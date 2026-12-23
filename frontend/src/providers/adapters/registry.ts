@@ -1,6 +1,7 @@
 import type { MediaType, ResolveSource } from '@/lib/types'
 import type { AdapterParseState, ProviderAdapter, ProviderInbound } from './types'
 import { frameXtvAdapter } from './frameXtv'
+import { anisrcAdapter } from './anisrc'
 import { vidsrcAdapter } from './vidsrc'
 import { superembedAdapter } from './superembed'
 import { youtubeAdapter } from './youtube'
@@ -9,6 +10,7 @@ import { internetArchiveAdapter } from './internetArchive'
 
 export const adapters: readonly ProviderAdapter[] = [
   frameXtvAdapter,
+  anisrcAdapter,
   vidsrcAdapter,
   superembedAdapter,
   youtubeAdapter,
