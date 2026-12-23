@@ -160,6 +160,30 @@ export interface Capabilities {
   subtitles: boolean
 }
 
+export type PostMessageCanonicalEvent =
+  | 'play'
+  | 'pause'
+  | 'ended'
+  | 'time'
+  | 'seeked'
+  | 'duration'
+  | 'error'
+  | 'ready'
+  | 'ignore'
+
+export interface PostMessageCommandConfig {
+  message: Record<string, unknown>
+  value_field?: string
+}
+
+export interface PostMessageConfig {
+  match?: Record<string, string | number | boolean>
+  event_field?: string
+  data_field?: string
+  events?: Record<string, PostMessageCanonicalEvent>
+  commands?: Record<string, PostMessageCommandConfig>
+}
+
 export interface ProviderInfo {
   id: string
   name: string
@@ -170,6 +194,7 @@ export interface ProviderInfo {
   allowed_origins: string[]
   external_audio_switch?: boolean
   adapter?: string
+  postmessage?: PostMessageConfig
 }
 
 export interface AdminCatalogStatus {

@@ -6,6 +6,9 @@ import {
   orderedPlayableSources,
   parseProviderMessage,
   pickNextSource,
+  resetProviderRegistry,
+  sendProviderCommand,
+  setRuntimeProviders,
   validateSourceUrl,
 } from '@/providers/adapters/registry'
 import { isValidPlayerEvent, makePlayerEvent, type AdapterParseState } from '@/providers/adapters/types'
@@ -259,6 +262,89 @@ describe('postMessage verification and provider parsing', () => {
     })
     expect(parse({ type: 'PLAYER_TITLE', title: 'Test Anime' })).toEqual({ type: 'ready' })
     expect(parse({ type: 'PLAYER_EVENT', data: { player_status: 'playing', player_progress: 1, player_duration: 10 } }, 'https://evil.example')).toBeNull()
+  })
+
+
+  it('supports catalog-configured postMessage providers without a built-in adapter', () => {
+    const send = (target: { postMessage: (message: unknown, origin: string) => void }) => {
+      target.postMessage = (message) => captured.push(message)
+      return target
+    }
+    const captured: unknown[] = []
+    try {
+      setRuntimeProviders([
+        {
+          id: 'bingeapi',
+          name: 'BingeAPI',
+          priority: 17,
+          supported_types: ['movie', 'tv'],
+          source_type: 'direct',
+          capabilities: { progress: true, seek: true, resume: true, subtitles: true },
+          allowed_origins: ['https://bingeapi.st'],
+          postmessage: {
+            match: { source: 'bingeapi_player' },
+            event_field: 'event',
+            data_field: 'info',
+            events: {
+              play: 'play',
+              pause: 'pause',
+              ended: 'ended',
+              time: 'time',
+              duration: 'duration',
+              seek: 'seeked',
+            },
+            commands: {
+              seek: {
+                message: { source: 'bingeapi_player_command', command: 'seek' },
+                value_field: 'value',
+              },
+            },
+          },
+        },
+      ])
+      const state: AdapterParseState = {}
+      const parse = (data: unknown, eventOrigin = 'https://bingeapi.st', eventSource: unknown = iframeWindow) =>
+        parseProviderMessage(
+          'bingeapi',
+          { origin: eventOrigin, source: eventSource, data },
+          iframeWindow,
+          ['https://bingeapi.st'],
+          state,
+        )
+      expect(parse({ source: 'bingeapi_player', event: 'duration', info: 120 })).toEqual({ type: 'ready' })
+      expect(parse({ source: 'bingeapi_player', event: 'play', info: null })).toEqual({
+        type: 'player',
+        event: { event: 'play', position: 0, duration: 120 },
+      })
+      expect(parse({ source: 'bingeapi_player', event: 'time', info: 30 })).toEqual({
+        type: 'player',
+        event: { event: 'time', position: 30, duration: 120 },
+      })
+      expect(parse({ source: 'bingeapi_player', event: 'pause', info: null })).toEqual({
+        type: 'player',
+        event: { event: 'pause', position: 30, duration: 120 },
+      })
+      expect(parse({ source: 'bingeapi_player', event: 'seek', info: 45 })).toEqual({
+        type: 'player',
+        event: { event: 'seeked', position: 45, duration: 120 },
+      })
+      expect(parse({ source: 'bingeapi_player', event: 'ended', info: null })).toEqual({
+        type: 'player',
+        event: { event: 'ended', position: 120, duration: 120 },
+      })
+      expect(parse({ source: 'other', event: 'time', info: 10 })).toBeNull()
+      expect(parse({ source: 'bingeapi_player', event: 'time', info: 10 }, 'https://evil.example')).toBeNull()
+
+      const adapter = getAdapter('bingeapi')!
+      captured.length = 0
+      const target = send({ postMessage: () => {} })
+      expect(sendProviderCommand('bingeapi', target as unknown as Window, { name: 'seek', payload: { time: 42 } })).toBe(true)
+      expect(captured).toEqual([{ source: 'bingeapi_player_command', command: 'seek', value: 42 }])
+      expect(sendProviderCommand('bingeapi', target as unknown as Window, { name: 'play' })).toBe(false)
+      expect(adapter.capabilities.progress).toBe(true)
+    } finally {
+      resetProviderRegistry()
+    }
   })
 
   it('keeps frameXTV last duration per player state', () => {

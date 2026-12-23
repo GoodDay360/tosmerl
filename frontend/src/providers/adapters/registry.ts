@@ -1,6 +1,7 @@
 import { api } from '@/lib/http'
 import type { MediaType, ProviderInfo, ResolveSource } from '@/lib/types'
 import type { AdapterParseState, ProviderAdapter, ProviderInbound } from './types'
+import { buildPostMessageCommand, parsePostMessageData } from './postmessage'
 import { frameXtvAdapter } from './frameXtv'
 import { anisrcAdapter } from './anisrc'
 import { vidsrcAdapter } from './vidsrc'
@@ -61,6 +62,7 @@ function builtinAdapter(id: string): ProviderAdapter | null {
 
 function runtimeAdapter(info: ProviderInfo): ProviderAdapter {
   const builtin = builtinAdapter(info.adapter ?? info.id) ?? builtinAdapter(info.id)
+  const postmessage = info.postmessage
   return {
     id: info.id,
     name: info.name,
@@ -76,8 +78,16 @@ function runtimeAdapter(info: ProviderInfo): ProviderAdapter {
     buildEmbedUrl(source) {
       return source.url || builtin?.buildEmbedUrl(source) || null
     },
+    ...(postmessage
+      ? {
+          buildCommandMessage(name: string, payload?: Record<string, unknown>) {
+            return buildPostMessageCommand(postmessage, name, payload)
+          },
+        }
+      : {}),
     createState: builtin?.createState,
     parseData(data, state) {
+      if (postmessage) return parsePostMessageData(postmessage, data, state)
       return builtin ? builtin.parseData(data, state) : null
     },
   }
@@ -194,6 +204,14 @@ export function sendProviderCommand(
   const origin = sourceAllowedOrigins?.find(isHttpsOrigin) ?? adapter.allowedOrigins[0]
   if (!origin) return false
   try {
+    if (adapter.buildCommandMessage) {
+      const message = adapter.buildCommandMessage(command.name, command.payload)
+      if (message === null) return false
+      if (message && typeof message === 'object') {
+        iframeWindow.postMessage(message, origin)
+        return true
+      }
+    }
     if (providerId === 'framextv') {
       iframeWindow.postMessage({ type: 'frameXTV:command', command: command.name, ...(command.payload ?? {}) }, origin)
       return true

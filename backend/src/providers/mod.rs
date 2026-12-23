@@ -227,6 +227,7 @@ pub struct EffectiveProvider {
     pub url_schemas: HashMap<String, String>,
     pub external_audio_switch: bool,
     pub adapter: Option<String>,
+    pub postmessage: Option<Value>,
 }
 
 impl EffectiveProvider {
@@ -284,6 +285,7 @@ fn effective_from_static(meta: &ProviderMeta) -> EffectiveProvider {
         url_schemas: HashMap::new(),
         external_audio_switch: meta.external_audio_switch,
         adapter: None,
+        postmessage: None,
     }
 }
 
@@ -352,6 +354,7 @@ fn apply_catalog_entry(
                 .unwrap_or(false)
         }),
         adapter: entry.adapter.clone(),
+        postmessage: entry.postmessage.clone(),
     }
 }
 
@@ -493,6 +496,8 @@ pub struct ProviderInfo {
     pub external_audio_switch: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub adapter: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub postmessage: Option<Value>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -515,6 +520,8 @@ pub struct AdminProvider {
     pub id_types: HashMap<String, String>,
     pub default_id_types: HashMap<String, String>,
     pub id_type_overrides: HashMap<String, String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub postmessage: Option<Value>,
 }
 
 #[derive(Debug, Clone, Serialize, FromRow)]
@@ -550,6 +557,7 @@ impl AdminProvider {
             allowed_origins: self.allowed_origins.clone(),
             external_audio_switch: self.external_audio_switch,
             adapter: self.adapter.clone(),
+            postmessage: self.postmessage.clone(),
         }
     }
 }
@@ -596,6 +604,7 @@ fn admin_provider_from_row(row: ProviderRow, meta: &EffectiveProvider) -> AdminP
         id_types: first_id_types(&meta.id_types),
         default_id_types: meta.default_id_types.clone(),
         id_type_overrides: meta.id_type_overrides.clone(),
+        postmessage: meta.postmessage.clone(),
     }
 }
 

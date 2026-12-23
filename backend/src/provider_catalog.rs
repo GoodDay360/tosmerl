@@ -41,6 +41,7 @@ pub struct CatalogProvider {
     pub external_audio_switch: Option<bool>,
     pub supports_admin_mappings: Option<bool>,
     pub adapter: Option<String>,
+    pub postmessage: Option<Value>,
 }
 
 #[derive(Debug, Clone)]
@@ -404,6 +405,11 @@ fn parse_provider_entry(id: &str, raw: &Value) -> Result<CatalogProvider, String
         }
         Some(_) => return Err(format!("provider {id} adapter must be a provider id")),
     };
+    let postmessage = match object.get("postmessage").or_else(|| object.get("postMessage")) {
+        None => None,
+        Some(value) if value.is_object() => Some(value.clone()),
+        Some(_) => return Err(format!("provider {id} postmessage must be an object")),
+    };
     Ok(CatalogProvider {
         id: id.to_string(),
         title,
@@ -416,6 +422,7 @@ fn parse_provider_entry(id: &str, raw: &Value) -> Result<CatalogProvider, String
         external_audio_switch,
         supports_admin_mappings,
         adapter,
+        postmessage,
     })
 }
 

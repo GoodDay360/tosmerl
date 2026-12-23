@@ -1,5 +1,5 @@
 {
-  "version": 7,
+  "version": 8,
   "providers": {
     "framextv": {
       "title": "frameXTV",
@@ -101,12 +101,36 @@
         "tv": "https://bingeapi.st/embed/tv/{id}/{season}/{episode}"
       },
       "capabilities": {
-        "progress": false,
-        "seek": false,
-        "resume": false,
+        "progress": true,
+        "seek": true,
+        "resume": true,
         "subtitles": true
       },
-      "priority": 17
+      "priority": 17,
+      "postmessage": {
+        "match": {
+          "source": "bingeapi_player"
+        },
+        "event_field": "event",
+        "data_field": "info",
+        "events": {
+          "play": "play",
+          "pause": "pause",
+          "ended": "ended",
+          "time": "time",
+          "duration": "duration",
+          "seek": "seeked"
+        },
+        "commands": {
+          "seek": {
+            "message": {
+              "source": "bingeapi_player_command",
+              "command": "seek"
+            },
+            "value_field": "value"
+          }
+        }
+      }
     },
     "vidsrc": {
       "title": "VidSrc",

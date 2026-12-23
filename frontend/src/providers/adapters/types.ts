@@ -29,6 +29,7 @@ export interface ProviderAdapter {
   externalAudioSwitch?: boolean
   readyOnLoad?: boolean
   buildEmbedUrl(source: ResolveSource): string | null
+  buildCommandMessage?: (name: string, payload?: Record<string, unknown>) => unknown | null
   createState?: () => AdapterParseState
   parseData(data: unknown, state?: AdapterParseState): ProviderInbound | null
 }

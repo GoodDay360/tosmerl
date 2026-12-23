@@ -862,6 +862,7 @@ async fn update_provider(
             .collect(),
         default_id_types: meta.default_id_types.clone(),
         id_type_overrides: meta.id_type_overrides.clone(),
+        postmessage: meta.postmessage.clone(),
     }))
 }
 
