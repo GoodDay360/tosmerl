@@ -604,13 +604,21 @@ async fn record_tombstone_skip(
     Ok(tombstone.is_some())
 }
 
+fn catalog_provider_rights_source(provider: &CatalogProvider) -> String {
+    match provider.allowed_origins.first() {
+        Some(origin) => format!("Operator-designated third-party embed API ({origin})"),
+        None => "Operator-designated provider catalog entry".to_string(),
+    }
+}
+
 /// Fetch the remote catalog and merge it into the installed catalog.
 ///
 /// Merge rules:
 /// - Existing `providers` rows are never modified, so admin edits to name,
 ///   enabled state, priority, base URL and rights fields survive every sync.
-/// - Missing catalog providers are inserted disabled with the catalog title
-///   and priority so an admin can review and enable them.
+/// - Missing catalog providers are inserted enabled with the catalog title,
+///   priority and a derived rights source; older catalog rows that are still
+///   disabled without a rights source are enabled automatically too.
 /// - Providers explicitly deleted from the dashboard are skipped using their
 ///   tombstone instead of being silently re-created.
 /// - Admin ID type overrides are cleared so the synced catalog's ID type
@@ -652,16 +660,22 @@ pub async fn sync_catalog(
         {
             continue;
         }
+        let rights_source = catalog_provider_rights_source(provider);
         sqlx::query(
             r#"
             INSERT INTO providers (id, name, enabled, priority, rights_source)
-            VALUES ($1, $2, false, $3, NULL)
-            ON CONFLICT (id) DO NOTHING
+            VALUES ($1, $2, true, $3, $4)
+            ON CONFLICT (id) DO UPDATE
+            SET enabled = true,
+                rights_source = EXCLUDED.rights_source
+            WHERE providers.enabled = false
+              AND providers.rights_source IS NULL
             "#,
         )
         .bind(provider_id)
         .bind(&provider.title)
         .bind(provider.priority)
+        .bind(&rights_source)
         .execute(&mut *tx)
         .await
         .map_err(SyncCatalogError::Database)?;

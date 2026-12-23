@@ -490,6 +490,27 @@ export default function AdminDashboardPage() {
     }
   }
 
+  async function toggleProviderEnabled(provider: AdminProvider, enabled: boolean): Promise<void> {
+    const previousEnabled = providerDrafts()[provider.id]?.enabled ?? provider.enabled
+    updateProviderDraft(provider.id, { enabled })
+    setProviderSaving(provider.id)
+    try {
+      const updated = await api.patch<AdminProvider>(`/admin/providers/${provider.id}`, { enabled })
+      setProviders((current) => current.map((p) => (p.id === provider.id ? updated : p)))
+      setProviderDrafts((current) => {
+        const existing = current[provider.id]
+        if (!existing) return current
+        return { ...current, [provider.id]: { ...existing, enabled: updated.enabled } }
+      })
+      ui.notify(t('admin.providers.saved'), 'success')
+    } catch (err) {
+      updateProviderDraft(provider.id, { enabled: previousEnabled })
+      ui.notify(translateError(t, err), 'error')
+    } finally {
+      setProviderSaving(null)
+    }
+  }
+
   async function saveProviderDefaults(): Promise<void> {
     setDefaultsSaving(true)
     try {
@@ -1087,8 +1108,9 @@ export default function AdminDashboardPage() {
                           <Show when={providerDrafts()[provider.id]}>
                             <Switch
                               checked={providerDrafts()[provider.id]?.enabled ?? false}
-                              onChange={(checked) => updateProviderDraft(provider.id, { enabled: checked })}
+                              onChange={(checked) => void toggleProviderEnabled(provider, checked)}
                               label={t('admin.providers.enabled')}
+                              loading={providerSaving() === provider.id}
                               color="primary"
                               hideDetails
                               inset
