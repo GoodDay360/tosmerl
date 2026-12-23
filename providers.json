@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "providers": {
     "framextv": {
       "title": "frameXTV",
@@ -37,6 +37,23 @@
       },
       "external_audio_switch": true,
       "priority": 11
+    },
+    "aniembed": {
+      "title": "AniEmbed",
+      "id_type": {
+        "anime": "anilist"
+      },
+      "url_schema": {
+        "anime": "https://aniembed.se/e/{id}/{episode}?lang={audio}&t={start_at}"
+      },
+      "capabilities": {
+        "progress": false,
+        "seek": false,
+        "resume": false,
+        "subtitles": true
+      },
+      "external_audio_switch": true,
+      "priority": 12
     },
     "vidsrc": {
       "title": "VidSrc",
