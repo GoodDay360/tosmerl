@@ -33,6 +33,9 @@ database settings, Simkl credentials, or admin credentials here.
 |---|---|---|---|
 | `VITE_API_BASE_URL` | No | `http://localhost:8080/api` | Public API base URL the browser calls directly. With no value the frontend falls back to `/api`. No Vite proxy is used. The template value is for local Vite development only; before a production build set the production API URL (for example `https://app.example.com/api`, or relative `/api` when the backend serves the built HTML same-origin) and rebuild. |
 
+Runtime provider metadata comes from the backend (the installed provider catalog), so provider
+updates do not require rebuilding the frontend.
+
 ## Backend: common settings (full + sync-only)
 
 Template placeholders: `DATABASE_PASSWORD=CHANGE_ME_DATABASE_PASSWORD`.
@@ -68,6 +71,7 @@ These settings are ignored in `sync-only`. Full-mode template placeholders:
 |---|---|---|---|
 | `FRONTEND_URL` | Yes in `full` | — | Exact website origin (`scheme://host[:port]`). Rejects `*`, paths, queries, fragments, userinfo, trailing slash, and plain HTTP except localhost (`localhost`, `127.0.0.1`, `[::1]`). Used for exact CORS and mutation `Origin` checks and for Secure-cookie/HSTS decisions. |
 | `FRONTEND_DIST` | No | `../frontend/dist` in template | Used only in full mode with `APP_ENV=production`. Relative paths resolve from the backend working directory. If non-empty it must be a directory containing a readable `index.html`. Ignored in development and `sync-only`. Empty means the frontend is hosted elsewhere. |
+| `PROVIDER_DATA_URL` | No | repository `providers.json` raw URL | HTTPS URL of the versioned provider catalog JSON (`version` + `providers`). The backend checks this URL for updates (5-minute cache), shows the status in Admin -> Providers, and only applies changes when an admin clicks **Sync update**. Syncing updates provider definitions and CSP origins without rebuilding, preserves admin edits, adds new providers disabled, and skips providers deleted by an admin. Empty uses the catalog published in this repository. |
 
 ### Simkl client, cache and rate limits
 

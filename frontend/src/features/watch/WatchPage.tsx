@@ -7,7 +7,12 @@ import { translateError } from '@/lib/errors'
 import { formatClock } from '@/lib/intl'
 import { findProgressForEpisode, hasProgressSlot, progressQuery, sortEpisodes, titleRefFor } from '@/lib/endpoints'
 import { ProgressTracker, planInitialResume, planSwitchResume, type ProgressPayload } from '@/lib/progress'
-import { getAdapter, orderedPlayableSources, pickNextSource } from '@/providers/adapters/registry'
+import {
+  ensureProviderRegistry,
+  getAdapter,
+  orderedPlayableSources,
+  pickNextSource,
+} from '@/providers/adapters/registry'
 import { useUiStore } from '@/stores/ui'
 import StatePanel from '@/components/common/StatePanel'
 import ProviderPlayer from '@/components/player/ProviderPlayer'
@@ -484,6 +489,7 @@ export default function WatchPage() {
       const [detailResult, progressResult] = await Promise.all([
         api.get<TitleDetail>(`/titles/${type()}/${encodeURIComponent(simklId())}`),
         findProgressForEpisode(titleRef(), type(), season(), episode()),
+        ensureProviderRegistry(),
       ])
       setDetail(detailResult)
       setInitialProgress(progressResult)

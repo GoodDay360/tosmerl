@@ -19,7 +19,16 @@ import { usePreferencesStore } from '@/stores/preferences'
 import { useUiStore } from '@/stores/ui'
 import StatePanel from '@/components/common/StatePanel'
 import { Alert, Button, Card, Chip, Dialog, Icon, Select, Switch, Table, Tabs, TextField } from '@/components/ui'
-import type { AdminProvider, AdminStats, AdminUser, AuditLog, Mapping, MediaType, ProviderDefaults } from '@/lib/types'
+import type {
+  AdminCatalogStatus,
+  AdminProvider,
+  AdminStats,
+  AdminUser,
+  AuditLog,
+  Mapping,
+  MediaType,
+  ProviderDefaults,
+} from '@/lib/types'
 import './AdminDashboardPage.css'
 
 type AdminTab = 'users' | 'providers' | 'mappings' | 'stats' | 'audit'
@@ -29,6 +38,12 @@ interface PagedResponse<T> {
   page?: number
   limit?: number
   has_more?: boolean
+}
+
+interface AdminProvidersResponse {
+  items: AdminProvider[]
+  defaults?: Partial<ProviderDefaults>
+  catalog?: AdminCatalogStatus
 }
 
 interface ProviderDraft {
@@ -91,6 +106,8 @@ export default function AdminDashboardPage() {
   const [providerSaving, setProviderSaving] = createSignal<string | null>(null)
   const [providerDefaults, setProviderDefaults] = createSignal<ProviderDefaults>({ movie: '', tv: '', anime: '' })
   const [defaultsSaving, setDefaultsSaving] = createSignal(false)
+  const [catalogStatus, setCatalogStatus] = createSignal<AdminCatalogStatus | null>(null)
+  const [catalogSyncing, setCatalogSyncing] = createSignal(false)
 
   const [mappingsLoading, setMappingsLoading] = createSignal(false)
   const [mappingsError, setMappingsError] = createSignal('')
@@ -149,10 +166,11 @@ export default function AdminDashboardPage() {
   })
   const [mappingBusy, setMappingBusy] = createSignal(false)
 
-  const providerOptionsFor = createMemo(() => (type: MediaType) =>
-    providers()
-      .filter((provider) => provider.supported_types.includes(type))
-      .map((provider) => ({ value: provider.id, title: provider.name }))
+  const providerOptionsFor = createMemo(
+    () => (type: MediaType) =>
+      providers()
+        .filter((provider) => provider.supported_types.includes(type))
+        .map((provider) => ({ value: provider.id, title: provider.name })),
   )
   const mappingProviders = createMemo(() => adminMappingProviders(providers()))
   const activeAdminCount = createMemo(() => users().filter((u) => u.role === 'admin' && !u.disabled_at).length)
@@ -198,38 +216,64 @@ export default function AdminDashboardPage() {
     }
   }
 
-  async function loadProviders(): Promise<void> {
+  function applyProvidersResponse(response: AdminProvidersResponse): void {
+    const nextProviders = response.items ?? []
+    setProviders(nextProviders)
+    const fallbackDefault = (type: MediaType) =>
+      nextProviders.find((provider) => provider.supported_types.includes(type))?.id ?? ''
+    setProviderDefaults({
+      movie: response.defaults?.movie ?? fallbackDefault('movie'),
+      tv: response.defaults?.tv ?? fallbackDefault('tv'),
+      anime: response.defaults?.anime ?? fallbackDefault('anime'),
+    })
+    if (response.catalog) setCatalogStatus(response.catalog)
+    const drafts: Record<string, ProviderDraft> = {}
+    for (const p of nextProviders) {
+      drafts[p.id] = {
+        name: p.name,
+        enabled: p.enabled,
+        priority: p.priority,
+        base_url: p.base_url ?? '',
+        rights_source: p.rights_source ?? '',
+      }
+    }
+    setProviderDrafts(drafts)
+  }
+
+  async function loadProviders(refresh = false): Promise<void> {
     setProvidersLoading(true)
     setProvidersError('')
     try {
-      const response = await api.get<{ items: AdminProvider[]; defaults?: Partial<ProviderDefaults> }>(
-        '/admin/providers',
-      )
-      const nextProviders = response.items ?? []
-      setProviders(nextProviders)
-      const fallbackDefault = (type: MediaType) =>
-        nextProviders.find((provider) => provider.supported_types.includes(type))?.id ?? ''
-      setProviderDefaults({
-        movie: response.defaults?.movie ?? fallbackDefault('movie'),
-        tv: response.defaults?.tv ?? fallbackDefault('tv'),
-        anime: response.defaults?.anime ?? fallbackDefault('anime'),
-      })
-      const drafts: Record<string, ProviderDraft> = {}
-      for (const p of nextProviders) {
-        drafts[p.id] = {
-          name: p.name,
-          enabled: p.enabled,
-          priority: p.priority,
-          base_url: p.base_url ?? '',
-          rights_source: p.rights_source ?? '',
-        }
-      }
-      setProviderDrafts(drafts)
+      const response = await api.get<AdminProvidersResponse>('/admin/providers', refresh ? { refresh: '1' } : undefined)
+      applyProvidersResponse(response)
     } catch (err) {
       setProvidersError(translateError(t, err))
     } finally {
       setProvidersLoading(false)
     }
+  }
+
+  function syncProviderCatalog(): void {
+    const status = catalogStatus()
+    if (!status) return
+    askConfirm(
+      t('admin.providers.catalogSyncConfirm', {
+        remote: status.remote_version ?? '—',
+        installed: status.installed_version ?? '—',
+      }),
+      async () => {
+        setCatalogSyncing(true)
+        try {
+          const response = await api.post<AdminProvidersResponse>('/admin/providers/sync')
+          applyProvidersResponse(response)
+          ui.notify(t('admin.providers.catalogSynced'), 'success')
+        } catch (err) {
+          ui.notify(translateError(t, err), 'error')
+        } finally {
+          setCatalogSyncing(false)
+        }
+      },
+    )
   }
 
   async function loadMappings(): Promise<void> {
@@ -413,10 +457,7 @@ export default function AdminDashboardPage() {
   async function saveProviderDefaults(): Promise<void> {
     setDefaultsSaving(true)
     try {
-      const response = await api.patch<{ defaults: ProviderDefaults }>(
-        '/admin/provider-defaults',
-        providerDefaults(),
-      )
+      const response = await api.patch<{ defaults: ProviderDefaults }>('/admin/provider-defaults', providerDefaults())
       if (response.defaults) setProviderDefaults(response.defaults)
       ui.notify(t('admin.providers.defaultsSaved'), 'success')
     } catch (err) {
@@ -837,7 +878,7 @@ export default function AdminDashboardPage() {
       <Show when={tab() === 'providers'}>
         <section class="d-flex flex-column ga-4">
           <div class="d-flex justify-end">
-            <Button variant="tonal" rounded="pill" prependIcon={mdiRefresh} onClick={() => void loadProviders()}>
+            <Button variant="tonal" rounded="pill" prependIcon={mdiRefresh} onClick={() => void loadProviders(true)}>
               {t('common.refresh')}
             </Button>
           </div>
@@ -846,13 +887,73 @@ export default function AdminDashboardPage() {
               <StatePanel kind="loading" body={t('app.loading')} />
             </Match>
             <Match when={providersError()}>
-              <StatePanel kind="error" body={providersError()} showRetry onRetry={() => void loadProviders()} />
+              <StatePanel kind="error" body={providersError()} showRetry onRetry={() => void loadProviders(true)} />
             </Match>
             <Match when={!providers().length}>
               <StatePanel kind="empty" body={t('admin.providers.noProviders')} />
             </Match>
             <Match when={true}>
               <div class="d-flex flex-column ga-3">
+                <Show when={catalogStatus()}>
+                  {(status) => (
+                    <Card class="fx-glass rounded-xl pa-4 pa-sm-5" disableRipple>
+                      <div class="d-flex flex-wrap align-start justify-space-between ga-3">
+                        <div class="d-flex flex-column ga-2 min-w-0">
+                          <div class="d-flex flex-wrap align-center ga-2">
+                            <h2 class="text-subtitle-1 font-weight-bold">{t('admin.providers.catalogTitle')}</h2>
+                            <Chip size="x-small" variant="outlined">
+                              {status().installed_version
+                                ? t('admin.providers.catalogInstalled', { version: status().installed_version ?? '' })
+                                : t('admin.providers.catalogNotInstalled')}
+                            </Chip>
+                          </div>
+                          <Show
+                            when={status().update_available}
+                            fallback={
+                              <Show
+                                when={status().error}
+                                fallback={
+                                  <p class="text-body-2 text-medium-emphasis">
+                                    {t('admin.providers.catalogUpToDate', {
+                                      version: status().installed_version ?? status().remote_version ?? '—',
+                                    })}
+                                  </p>
+                                }
+                              >
+                                <Alert type="warning" variant="tonal" density="compact">
+                                  {t('admin.providers.catalogCheckFailed', { error: status().error ?? '' })}
+                                </Alert>
+                              </Show>
+                            }
+                          >
+                            <Alert type="info" variant="tonal" density="compact">
+                              {t('admin.providers.catalogUpdateAvailable', {
+                                remote: status().remote_version ?? '—',
+                                installed: status().installed_version ?? '—',
+                              })}
+                            </Alert>
+                          </Show>
+                          <Show when={status().source_url}>
+                            <p class="text-caption text-medium-emphasis text-truncate">
+                              {t('admin.providers.catalogSource')}: {status().source_url}
+                            </p>
+                          </Show>
+                        </div>
+                        <Show when={status().update_available}>
+                          <Button
+                            color="primary"
+                            rounded="pill"
+                            prependIcon={mdiRefresh}
+                            loading={catalogSyncing()}
+                            onClick={() => syncProviderCatalog()}
+                          >
+                            {catalogSyncing() ? t('admin.providers.catalogSyncing') : t('admin.providers.catalogSync')}
+                          </Button>
+                        </Show>
+                      </div>
+                    </Card>
+                  )}
+                </Show>
                 <Card class="fx-glass rounded-xl pa-4 pa-sm-5" disableRipple>
                   <div class="d-flex flex-wrap align-center justify-space-between ga-3 mb-3">
                     <h2 class="text-subtitle-1 font-weight-bold">{t('admin.providers.defaultsTitle')}</h2>
@@ -871,9 +972,7 @@ export default function AdminDashboardPage() {
                     />
                     <Select
                       value={providerDefaults().tv}
-                      onChange={(value) =>
-                        setProviderDefaults((current) => ({ ...current, tv: String(value ?? '') }))
-                      }
+                      onChange={(value) => setProviderDefaults((current) => ({ ...current, tv: String(value ?? '') }))}
                       label={t('admin.providers.defaultTv')}
                       items={providerOptionsFor()('tv')}
                       density="compact"

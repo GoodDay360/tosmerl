@@ -229,6 +229,11 @@ async fn framextv_builds_movie_tv_and_anime_urls_from_stored_ids() {
     let movie = insert_title(&db.pool, "movie", 1001, Some("603"), None, None).await;
     let tv = insert_title(&db.pool, "tv", 1002, Some("12345"), None, None).await;
     let anime = insert_title(&db.pool, "anime", 1003, Some("30991"), Some("1"), None).await;
+    sqlx::query("UPDATE titles SET mal_id = '21' WHERE id = $1")
+        .bind(anime)
+        .execute(&db.pool)
+        .await
+        .unwrap();
     assert!(!movie.is_nil() && !tv.is_nil() && !anime.is_nil());
 
     let movie_resp = providers::resolve_providers(
@@ -297,7 +302,7 @@ async fn framextv_builds_movie_tv_and_anime_urls_from_stored_ids() {
     assert_eq!(anime_resp.sources[1].provider_id, "anisrc");
     assert_eq!(
         anime_resp.sources[1].url,
-        "https://anisrc.ru/embed/anime/1/1-sub"
+        "https://anisrc.ru/embed/anime/21/1-sub"
     );
     assert_eq!(
         anime_resp.sources[1].allowed_origins,
@@ -320,7 +325,7 @@ async fn framextv_builds_movie_tv_and_anime_urls_from_stored_ids() {
         .unwrap();
     assert_eq!(
         anisrc_dub.url,
-        "https://anisrc.ru/embed/anime/1/2-dub?startAt=42"
+        "https://anisrc.ru/embed/anime/21/2-dub?startAt=42"
     );
 
     sqlx::query(

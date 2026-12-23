@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use crate::{
     error::ApiError,
+    provider_catalog::{load_installed_catalog, CatalogDocument, CatalogProvider},
     services::{self, parse_title_ref},
     time::format_timestamp,
 };
@@ -49,6 +50,7 @@ pub struct ProviderMeta {
     pub default_base_url: Option<&'static str>,
     pub supports_admin_mappings: bool,
     pub default_priority: i32,
+    pub external_audio_switch: bool,
 }
 
 pub const PROVIDERS: &[ProviderMeta] = &[
@@ -67,6 +69,7 @@ pub const PROVIDERS: &[ProviderMeta] = &[
         default_base_url: Some("https://framextv.app"),
         supports_admin_mappings: false,
         default_priority: 10,
+        external_audio_switch: false,
     },
     ProviderMeta {
         id: "anisrc",
@@ -83,6 +86,7 @@ pub const PROVIDERS: &[ProviderMeta] = &[
         default_base_url: Some("https://anisrc.ru"),
         supports_admin_mappings: false,
         default_priority: 11,
+        external_audio_switch: true,
     },
     ProviderMeta {
         id: "vidsrc",
@@ -94,6 +98,7 @@ pub const PROVIDERS: &[ProviderMeta] = &[
         default_base_url: Some("https://vidsrc.to"),
         supports_admin_mappings: false,
         default_priority: 15,
+        external_audio_switch: false,
     },
     ProviderMeta {
         id: "superembed",
@@ -105,6 +110,7 @@ pub const PROVIDERS: &[ProviderMeta] = &[
         default_base_url: Some("https://multiembed.mov"),
         supports_admin_mappings: false,
         default_priority: 16,
+        external_audio_switch: false,
     },
     ProviderMeta {
         id: "youtube",
@@ -124,6 +130,7 @@ pub const PROVIDERS: &[ProviderMeta] = &[
         default_base_url: Some("https://www.youtube-nocookie.com"),
         supports_admin_mappings: true,
         default_priority: 20,
+        external_audio_switch: false,
     },
     ProviderMeta {
         id: "vimeo",
@@ -140,6 +147,7 @@ pub const PROVIDERS: &[ProviderMeta] = &[
         default_base_url: Some("https://player.vimeo.com"),
         supports_admin_mappings: true,
         default_priority: 30,
+        external_audio_switch: false,
     },
     ProviderMeta {
         id: "internet_archive",
@@ -151,6 +159,7 @@ pub const PROVIDERS: &[ProviderMeta] = &[
         default_base_url: Some("https://archive.org"),
         supports_admin_mappings: true,
         default_priority: 40,
+        external_audio_switch: false,
     },
     ProviderMeta {
         id: "personal_library",
@@ -167,6 +176,7 @@ pub const PROVIDERS: &[ProviderMeta] = &[
         default_base_url: None,
         supports_admin_mappings: true,
         default_priority: 50,
+        external_audio_switch: false,
     },
 ];
 
@@ -190,6 +200,190 @@ pub fn effective_allowed_origins(meta: &ProviderMeta, base_url: Option<&str>) ->
         .iter()
         .map(|origin| (*origin).to_string())
         .collect();
+    if let Some(base) = base_url {
+        if !origins.iter().any(|origin| origin == base) {
+            origins.push(base.to_string());
+        }
+    }
+    origins
+}
+
+/// Effective provider metadata after overlaying the installed runtime catalog
+/// on the compiled built-in definitions.
+#[derive(Debug, Clone)]
+pub struct EffectiveProvider {
+    pub id: String,
+    pub title: String,
+    pub supported_types: Vec<String>,
+    pub capabilities: ProviderCapabilities,
+    pub resolution_mode: ResolutionMode,
+    pub allowed_origins: Vec<String>,
+    pub default_base_url: Option<String>,
+    pub supports_admin_mappings: bool,
+    pub default_priority: i32,
+    pub id_types: HashMap<String, Vec<String>>,
+    pub url_schemas: HashMap<String, String>,
+    pub external_audio_switch: bool,
+    pub adapter: Option<String>,
+}
+
+impl EffectiveProvider {
+    pub fn supports_type(&self, media_type: &str) -> bool {
+        self.supported_types
+            .iter()
+            .any(|supported| supported == media_type)
+    }
+}
+
+fn effective_from_static(meta: &ProviderMeta) -> EffectiveProvider {
+    let mut id_types: HashMap<String, Vec<String>> = HashMap::new();
+    match meta.id {
+        "framextv" => {
+            id_types.insert("movie".to_string(), vec!["tmdb".to_string()]);
+            id_types.insert("tv".to_string(), vec!["tmdb".to_string()]);
+            id_types.insert("anime".to_string(), vec!["anilist".to_string()]);
+        }
+        "anisrc" => {
+            id_types.insert("anime".to_string(), vec!["mal".to_string()]);
+        }
+        "vidsrc" | "superembed" => {
+            id_types.insert(
+                "movie".to_string(),
+                vec!["tmdb".to_string(), "imdb".to_string()],
+            );
+            id_types.insert(
+                "tv".to_string(),
+                vec!["tmdb".to_string(), "imdb".to_string()],
+            );
+        }
+        _ => {}
+    }
+    EffectiveProvider {
+        id: meta.id.to_string(),
+        title: meta.name.to_string(),
+        supported_types: meta
+            .supported_types
+            .iter()
+            .map(|value| (*value).to_string())
+            .collect(),
+        capabilities: meta.capabilities,
+        resolution_mode: meta.resolution_mode,
+        allowed_origins: meta
+            .allowed_origins
+            .iter()
+            .map(|value| (*value).to_string())
+            .collect(),
+        default_base_url: meta.default_base_url.map(ToString::to_string),
+        supports_admin_mappings: meta.supports_admin_mappings,
+        default_priority: meta.default_priority,
+        id_types,
+        url_schemas: HashMap::new(),
+        external_audio_switch: meta.external_audio_switch,
+        adapter: None,
+    }
+}
+
+fn apply_catalog_entry(
+    base: Option<&EffectiveProvider>,
+    meta: Option<&ProviderMeta>,
+    entry: &CatalogProvider,
+) -> EffectiveProvider {
+    let default_base_url = entry
+        .url_schemas
+        .values()
+        .find_map(|template| template_origin_of(template))
+        .or_else(|| entry.allowed_origins.first().cloned())
+        .or_else(|| base.and_then(|value| value.default_base_url.clone()));
+    let supported_types = if entry.supported_types.is_empty() {
+        base.map(|value| value.supported_types.clone())
+            .unwrap_or_default()
+    } else {
+        entry.supported_types.clone()
+    };
+    let allowed_origins = if entry.allowed_origins.is_empty() {
+        base.map(|value| value.allowed_origins.clone())
+            .unwrap_or_default()
+    } else {
+        entry.allowed_origins.clone()
+    };
+    let resolution_mode = if !entry.url_schemas.is_empty() {
+        ResolutionMode::ExternalId
+    } else {
+        base.map(|value| value.resolution_mode)
+            .unwrap_or(ResolutionMode::Mapping)
+    };
+    let supports_admin_mappings = entry.supports_admin_mappings.unwrap_or_else(|| {
+        base.map(|value| value.supports_admin_mappings)
+            .unwrap_or(false)
+    });
+    EffectiveProvider {
+        id: entry.id.clone(),
+        title: entry.title.clone(),
+        supported_types,
+        capabilities: entry.capabilities,
+        resolution_mode,
+        allowed_origins,
+        default_base_url,
+        supports_admin_mappings,
+        default_priority: meta
+            .map(|value| value.default_priority)
+            .unwrap_or(entry.priority),
+        id_types: entry.id_types.clone(),
+        url_schemas: entry.url_schemas.clone(),
+        external_audio_switch: entry.external_audio_switch.unwrap_or_else(|| {
+            base.map(|value| value.external_audio_switch)
+                .unwrap_or(false)
+        }),
+        adapter: entry.adapter.clone(),
+    }
+}
+
+fn template_origin_of(template: &str) -> Option<String> {
+    let rest = template.trim().strip_prefix("https://")?;
+    let host = rest.split(['/', '?', '#']).next()?;
+    if host.is_empty() || host.contains('@') || host.contains('{') || host.contains('}') {
+        return None;
+    }
+    let url = url::Url::parse(&format!("https://{host}")).ok()?;
+    Some(url.origin().ascii_serialization())
+}
+
+pub fn effective_providers(catalog: Option<&CatalogDocument>) -> Vec<EffectiveProvider> {
+    let mut out: Vec<EffectiveProvider> = Vec::new();
+    for meta in PROVIDERS {
+        let base = effective_from_static(meta);
+        let entry = catalog.and_then(|document| document.providers.get(meta.id));
+        let effective = match entry {
+            Some(entry) => apply_catalog_entry(Some(&base), Some(meta), entry),
+            None => base,
+        };
+        out.push(effective);
+    }
+    if let Some(document) = catalog {
+        for (id, entry) in &document.providers {
+            if out.iter().any(|provider| provider.id == *id) {
+                continue;
+            }
+            out.push(apply_catalog_entry(None, None, entry));
+        }
+    }
+    out
+}
+
+pub async fn load_effective_providers(
+    pool: &PgPool,
+) -> Result<Vec<EffectiveProvider>, sqlx::Error> {
+    let installed = load_installed_catalog(pool).await?;
+    Ok(effective_providers(
+        installed.as_ref().map(|value| &value.document),
+    ))
+}
+
+pub fn effective_allowed_origins_for(
+    provider: &EffectiveProvider,
+    base_url: Option<&str>,
+) -> Vec<String> {
+    let mut origins = provider.allowed_origins.clone();
     if let Some(base) = base_url {
         if !origins.iter().any(|origin| origin == base) {
             origins.push(base.to_string());
@@ -237,6 +431,9 @@ pub struct ProviderInfo {
     pub source_type: String,
     pub capabilities: ProviderCapabilities,
     pub allowed_origins: Vec<String>,
+    pub external_audio_switch: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub adapter: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -253,6 +450,9 @@ pub struct AdminProvider {
     pub rights_source: Option<String>,
     pub rights_url: Option<String>,
     pub supports_admin_mappings: bool,
+    pub external_audio_switch: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub adapter: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, FromRow)]
@@ -286,6 +486,8 @@ impl AdminProvider {
             source_type: self.source_type.clone(),
             capabilities: self.capabilities,
             allowed_origins: self.allowed_origins.clone(),
+            external_audio_switch: self.external_audio_switch,
+            adapter: self.adapter.clone(),
         }
     }
 }
@@ -313,24 +515,22 @@ async fn load_provider_rows(pool: &PgPool) -> Result<Vec<ProviderRow>, sqlx::Err
     .await
 }
 
-fn admin_provider_from_row(row: ProviderRow, meta: &ProviderMeta) -> AdminProvider {
+fn admin_provider_from_row(row: ProviderRow, meta: &EffectiveProvider) -> AdminProvider {
     AdminProvider {
-        id: meta.id.to_string(),
+        id: meta.id.clone(),
         name: row.name.clone(),
         enabled: row.enabled,
         priority: row.priority,
-        supported_types: meta
-            .supported_types
-            .iter()
-            .map(|value| (*value).to_string())
-            .collect(),
+        supported_types: meta.supported_types.clone(),
         source_type: "direct".to_string(),
         capabilities: meta.capabilities,
-        allowed_origins: effective_allowed_origins(meta, row.base_url.as_deref()),
+        allowed_origins: effective_allowed_origins_for(meta, row.base_url.as_deref()),
         base_url: row.base_url,
         rights_source: row.rights_source,
         rights_url: row.rights_url,
         supports_admin_mappings: meta.supports_admin_mappings,
+        external_audio_switch: meta.external_audio_switch,
+        adapter: meta.adapter.clone(),
     }
 }
 
@@ -338,12 +538,13 @@ fn admin_provider_from_row(row: ProviderRow, meta: &ProviderMeta) -> AdminProvid
 /// priority then id.
 pub async fn list_enabled_providers(pool: &PgPool) -> Result<Vec<ProviderInfo>, sqlx::Error> {
     let rows = load_provider_rows(pool).await?;
+    let definitions = load_effective_providers(pool).await?;
     let mut out = Vec::new();
     for row in rows {
         if !row.enabled {
             continue;
         }
-        let Some(meta) = find_provider(&row.id) else {
+        let Some(meta) = definitions.iter().find(|meta| meta.id == row.id) else {
             tracing::warn!(provider_id = %row.id, "ignoring unknown provider row");
             continue;
         };
@@ -354,9 +555,10 @@ pub async fn list_enabled_providers(pool: &PgPool) -> Result<Vec<ProviderInfo>, 
 
 pub async fn list_admin_providers(pool: &PgPool) -> Result<Vec<AdminProvider>, sqlx::Error> {
     let rows = load_provider_rows(pool).await?;
+    let definitions = load_effective_providers(pool).await?;
     let mut out = Vec::new();
     for row in rows {
-        let Some(meta) = find_provider(&row.id) else {
+        let Some(meta) = definitions.iter().find(|meta| meta.id == row.id) else {
             tracing::warn!(provider_id = %row.id, "ignoring unknown provider row");
             continue;
         };
@@ -382,7 +584,8 @@ pub async fn get_admin_provider(
     let Some(row) = row else {
         return Ok(None);
     };
-    let Some(meta) = find_provider(&row.id) else {
+    let definitions = load_effective_providers(pool).await?;
+    let Some(meta) = definitions.iter().find(|meta| meta.id == row.id) else {
         return Ok(None);
     };
     Ok(Some(admin_provider_from_row(row, meta)))
@@ -508,6 +711,7 @@ struct ResolveTitleRow {
     simkl_id: i64,
     tmdb_id: Option<String>,
     imdb_id: Option<String>,
+    mal_id: Option<String>,
     anilist_id: Option<String>,
     watch_links: Value,
 }
@@ -645,7 +849,9 @@ pub fn parse_resolve_target(
             raw.parse::<i32>()
                 .ok()
                 .filter(|value| *value >= 0)
-                .ok_or_else(|| invalid_query("start_at", "start_at must be a non-negative integer"))?,
+                .ok_or_else(|| {
+                    invalid_query("start_at", "start_at must be a non-negative integer")
+                })?,
         ),
     };
     let provider_id = provider_id
@@ -666,8 +872,12 @@ pub fn parse_resolve_target(
 fn provider_for_resolve<'a>(
     provider_id: &str,
     rows: &'a [ProviderRow],
-) -> Result<(&'static ProviderMeta, &'a ProviderRow), ApiError> {
-    let meta = find_provider(provider_id).ok_or_else(provider_not_found)?;
+    definitions: &'a [EffectiveProvider],
+) -> Result<(&'a EffectiveProvider, &'a ProviderRow), ApiError> {
+    let meta = definitions
+        .iter()
+        .find(|provider| provider.id == provider_id)
+        .ok_or_else(provider_not_found)?;
     let row = rows
         .iter()
         .find(|row| row.id == provider_id)
@@ -685,7 +895,7 @@ fn is_numeric_external_id(raw: &str) -> bool {
         && raw.chars().any(|ch| ch != '0')
 }
 
-fn source_capabilities(meta: &ProviderMeta) -> ProviderCapabilities {
+fn source_capabilities(meta: &EffectiveProvider) -> ProviderCapabilities {
     meta.capabilities
 }
 
@@ -707,18 +917,169 @@ fn external_provider_id<'a>(tmdb_id: Option<&'a str>, imdb_id: Option<&'a str>) 
     imdb_id.map(str::trim).filter(|id| is_imdb_external_id(id))
 }
 
-fn build_external_provider_url(
-    meta: &ProviderMeta,
+fn catalog_external_id(row: &ResolveTitleRow, id_type: &str) -> Option<String> {
+    let raw = match id_type {
+        "tmdb" => row
+            .tmdb_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| is_numeric_external_id(id))
+            .map(ToString::to_string),
+        "imdb" => row
+            .imdb_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| is_imdb_external_id(id))
+            .map(ToString::to_string),
+        "mal" => row
+            .mal_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| is_numeric_external_id(id))
+            .map(ToString::to_string),
+        "anilist" => row
+            .anilist_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| is_numeric_external_id(id))
+            .map(ToString::to_string),
+        "simkl" => {
+            let value = row.simkl_id.to_string();
+            is_numeric_external_id(&value).then_some(value)
+        }
+        _ => None,
+    }?;
+    Some(raw)
+}
+
+fn render_catalog_template(
+    template: &str,
+    target: &ResolveTarget,
+    id: &str,
+    id_type: &str,
+) -> Option<String> {
+    let mut out = String::with_capacity(template.len() + id.len());
+    let bytes = template.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'{' {
+            let end_rel = template[index + 1..].find('}')?;
+            let name = &template[index + 1..index + 1 + end_rel];
+            let replacement = match name {
+                "id" => id.to_string(),
+                "season" => {
+                    let season = target.season?;
+                    if !(0..=9999).contains(&season) {
+                        return None;
+                    }
+                    season.to_string()
+                }
+                "episode" => {
+                    let episode = target.episode?;
+                    if !(1..=99_999).contains(&episode) {
+                        return None;
+                    }
+                    episode.to_string()
+                }
+                "audio" => {
+                    let audio = target.audio.as_deref().unwrap_or("sub");
+                    if !matches!(audio, "sub" | "dub") {
+                        return None;
+                    }
+                    audio.to_string()
+                }
+                "start_at" => target
+                    .start_at
+                    .filter(|value| *value > 0)
+                    .map(|value| value.to_string())
+                    .unwrap_or_default(),
+                "tmdb" => {
+                    if id_type == "tmdb" {
+                        "1".to_string()
+                    } else {
+                        String::new()
+                    }
+                }
+                _ => return None,
+            };
+            out.push_str(&replacement);
+            index += end_rel + 2;
+        } else {
+            out.push(bytes[index] as char);
+            index += 1;
+        }
+    }
+    Some(out)
+}
+
+fn build_catalog_provider_url(
+    meta: &EffectiveProvider,
     base_url: Option<&str>,
     target: &ResolveTarget,
-    tmdb_id: Option<&str>,
-    imdb_id: Option<&str>,
-    anilist_id: Option<&str>,
+    row: &ResolveTitleRow,
 ) -> Option<String> {
-    let base = base_url.or(meta.default_base_url)?;
-    match meta.id {
+    let template = meta.url_schemas.get(&target.media_type)?;
+    let id_types = meta.id_types.get(&target.media_type)?;
+    let (id_type, id) = id_types
+        .iter()
+        .find_map(|id_type| catalog_external_id(row, id_type).map(|id| (id_type.as_str(), id)))?;
+    let mut rendered_template = template.trim().to_string();
+    if let Some(base) = base_url {
+        let origin = template_origin_of(&rendered_template)?;
+        if let Some(rest) = rendered_template.strip_prefix(&origin) {
+            rendered_template = format!("{}{}", base.trim_end_matches('/'), rest);
+        }
+    }
+    let filled = render_catalog_template(&rendered_template, target, &id, id_type)?;
+    let mut url = url::Url::parse(&filled).ok()?;
+    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() {
+        return None;
+    }
+    let pairs: Vec<(String, String)> = url
+        .query_pairs()
+        .map(|(key, value)| (key.into_owned(), value.into_owned()))
+        .collect();
+    let filtered: Vec<(String, String)> = pairs
+        .iter()
+        .filter(|(_, value)| !value.is_empty())
+        .cloned()
+        .collect();
+    if filtered.len() != pairs.len() {
+        if filtered.is_empty() {
+            url.set_query(None);
+        } else {
+            url.set_query(None);
+            let mut query = url.query_pairs_mut();
+            for (key, value) in filtered {
+                query.append_pair(&key, &value);
+            }
+        }
+    }
+    let origin = url.origin().ascii_serialization();
+    let allowed = effective_allowed_origins_for(meta, base_url);
+    if !allowed.iter().any(|candidate| *candidate == origin) {
+        return None;
+    }
+    Some(url.to_string())
+}
+
+fn build_external_provider_url(
+    meta: &EffectiveProvider,
+    base_url: Option<&str>,
+    target: &ResolveTarget,
+    row: &ResolveTitleRow,
+) -> Option<String> {
+    if !meta.url_schemas.is_empty() {
+        return build_catalog_provider_url(meta, base_url, target, row);
+    }
+    let tmdb_id = row.tmdb_id.as_deref();
+    let imdb_id = row.imdb_id.as_deref();
+    let mal_id = row.mal_id.as_deref();
+    let anilist_id = row.anilist_id.as_deref();
+    let base = base_url.or(meta.default_base_url.as_deref())?;
+    match meta.id.as_str() {
         "framextv" => build_frame_tv_url(base, target, tmdb_id, anilist_id),
-        "anisrc" => build_anisrc_url(base, target, anilist_id),
+        "anisrc" => build_anisrc_url(base, target, mal_id),
         "vidsrc" => {
             let id = external_provider_id(tmdb_id, imdb_id)?;
             match target.media_type.as_str() {
@@ -758,9 +1119,7 @@ fn build_external_provider_url(
                             "{base}/?video_id={tmdb}&tmdb=1&s={season}&e={episode}"
                         ))
                     } else {
-                        imdb.map(|id| {
-                            format!("{base}/?video_id={id}&s={season}&e={episode}")
-                        })
+                        imdb.map(|id| format!("{base}/?video_id={id}&s={season}&e={episode}"))
                     }
                 }
                 _ => None,
@@ -770,16 +1129,12 @@ fn build_external_provider_url(
     }
 }
 
-fn build_anisrc_url(
-    base: &str,
-    target: &ResolveTarget,
-    anilist_id: Option<&str>,
-) -> Option<String> {
+fn build_anisrc_url(base: &str, target: &ResolveTarget, mal_id: Option<&str>) -> Option<String> {
     if target.media_type != "anime" {
         return None;
     }
-    let anilist = anilist_id?.trim();
-    if !is_numeric_external_id(anilist) {
+    let mal = mal_id?.trim();
+    if !is_numeric_external_id(mal) {
         return None;
     }
     let episode = target.episode?;
@@ -790,7 +1145,7 @@ fn build_anisrc_url(
     if !matches!(audio, "sub" | "dub") {
         return None;
     }
-    let mut url = format!("{base}/embed/anime/{anilist}/{episode}-{audio}");
+    let mut url = format!("{base}/embed/anime/{mal}/{episode}-{audio}");
     if let Some(start_at) = target.start_at.filter(|value| *value > 0) {
         url.push_str(&format!("?startAt={start_at}"));
     }
@@ -882,7 +1237,16 @@ pub fn validate_video_id(provider_id: &str, video_id: &str) -> Result<(), String
             }
         }
         "personal_library" => Ok(()),
-        _ => Err("provider does not accept explicit video IDs".to_string()),
+        _ => {
+            if video_id
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'))
+            {
+                Ok(())
+            } else {
+                Err("video_id must match [A-Za-z0-9._-]".to_string())
+            }
+        }
     }
 }
 
@@ -894,6 +1258,19 @@ pub fn validate_mapping_url_with_base(
     provider_id: &str,
     raw: &str,
     base_url: Option<&str>,
+) -> Result<(), String> {
+    let allowed: Vec<String> = allowed_origins_for_provider(provider_id)
+        .iter()
+        .map(|origin| (*origin).to_string())
+        .collect();
+    validate_mapping_url_with_origins(provider_id, raw, base_url, &allowed)
+}
+
+pub fn validate_mapping_url_with_origins(
+    provider_id: &str,
+    raw: &str,
+    base_url: Option<&str>,
+    allowed_origins: &[String],
 ) -> Result<(), String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed.len() > 2048 {
@@ -931,8 +1308,7 @@ pub fn validate_mapping_url_with_base(
         return Err("url must use https".to_string());
     }
     let origin = url.origin().ascii_serialization();
-    let allowed = allowed_origins_for_provider(provider_id);
-    if !allowed.iter().any(|candidate| *candidate == origin)
+    if !allowed_origins.iter().any(|candidate| candidate == &origin)
         && base_url != Some(origin.as_str())
     {
         return Err("url origin is not allowed for this provider".to_string());
@@ -941,14 +1317,15 @@ pub fn validate_mapping_url_with_base(
 }
 
 fn build_mapping_source(
-    meta: &ProviderMeta,
+    meta: &EffectiveProvider,
     priority: i32,
     mapping: &ResolveMappingRow,
     target: &ResolveTarget,
     frontend_url: Option<&str>,
     base_url: Option<&str>,
 ) -> Option<ResolveSource> {
-    let base = base_url.or(meta.default_base_url);
+    let base = base_url.or(meta.default_base_url.as_deref());
+    let allowed_origins = effective_allowed_origins_for(meta, base_url);
     let url = match mapping
         .url
         .as_deref()
@@ -956,7 +1333,14 @@ fn build_mapping_source(
         .filter(|value| !value.is_empty())
     {
         Some(existing) => {
-            if validate_mapping_url_with_base(meta.id, existing, base_url).is_err() {
+            if validate_mapping_url_with_origins(
+                meta.id.as_str(),
+                existing,
+                base_url,
+                &allowed_origins,
+            )
+            .is_err()
+            {
                 tracing::warn!(
                     provider_id = meta.id,
                     "ignoring provider mapping with disallowed URL"
@@ -965,9 +1349,9 @@ fn build_mapping_source(
             }
             existing.to_string()
         }
-        None => match meta.id {
+        None => match meta.id.as_str() {
             "youtube" => {
-                if validate_video_id(meta.id, &mapping.video_id).is_err() {
+                if validate_video_id(meta.id.as_str(), &mapping.video_id).is_err() {
                     return None;
                 }
                 let base = base?;
@@ -985,14 +1369,14 @@ fn build_mapping_source(
                 url.to_string()
             }
             "vimeo" => {
-                if validate_video_id(meta.id, &mapping.video_id).is_err() {
+                if validate_video_id(meta.id.as_str(), &mapping.video_id).is_err() {
                     return None;
                 }
                 let base = base?;
                 format!("{base}/video/{}?controls=1", mapping.video_id.trim())
             }
             "internet_archive" => {
-                if validate_video_id(meta.id, &mapping.video_id).is_err() {
+                if validate_video_id(meta.id.as_str(), &mapping.video_id).is_err() {
                     return None;
                 }
                 let base = base?;
@@ -1002,12 +1386,12 @@ fn build_mapping_source(
         },
     };
     Some(ResolveSource {
-        provider_id: meta.id.to_string(),
+        provider_id: meta.id.clone(),
         priority,
         url,
         source_type: "direct".to_string(),
         capabilities: source_capabilities(meta),
-        allowed_origins: effective_allowed_origins(meta, base_url),
+        allowed_origins,
         is_trailer: mapping.is_trailer,
         video_id: Some(mapping.video_id.clone()),
         season: target.season,
@@ -1081,15 +1465,18 @@ pub async fn resolve_providers(
     target: ResolveTarget,
 ) -> Result<ResolveResponse, ApiError> {
     let provider_rows = load_provider_rows(pool).await.map_err(ApiError::internal)?;
+    let definitions = load_effective_providers(pool)
+        .await
+        .map_err(ApiError::internal)?;
 
     if let Some(provider_id) = target.provider_id.as_deref() {
-        let _ = provider_for_resolve(provider_id, &provider_rows)?;
+        let _ = provider_for_resolve(provider_id, &provider_rows, &definitions)?;
     }
 
     let simkl_id = parse_title_ref(&target.title_ref).map_err(ApiError::from)?;
     let title_row = sqlx::query_as::<_, ResolveTitleRow>(
         r#"
-        SELECT id, type AS media_type, simkl_id, tmdb_id, imdb_id, anilist_id, watch_links
+        SELECT id, type AS media_type, simkl_id, tmdb_id, imdb_id, mal_id, anilist_id, watch_links
         FROM titles
         WHERE simkl_id = $1 AND type = $2
         ORDER BY created_at ASC, id ASC
@@ -1142,29 +1529,27 @@ pub async fn resolve_providers(
         if blocked.contains(&row.id) {
             continue;
         }
-        let Some(meta) = find_provider(&row.id) else {
+        let Some(meta) = definitions.iter().find(|meta| meta.id == row.id) else {
             continue;
         };
-        if !meta.supported_types.contains(&target.media_type.as_str()) {
+        if !meta.supports_type(&target.media_type) {
             continue;
         }
         match meta.resolution_mode {
             ResolutionMode::ExternalId => {
-                if let Some(url) = build_external_provider_url(
-                    meta,
-                    row.base_url.as_deref(),
-                    &target,
-                    title_row.tmdb_id.as_deref(),
-                    title_row.imdb_id.as_deref(),
-                    title_row.anilist_id.as_deref(),
-                ) {
+                if let Some(url) =
+                    build_external_provider_url(meta, row.base_url.as_deref(), &target, &title_row)
+                {
                     sources.push(ResolveSource {
-                        provider_id: meta.id.to_string(),
+                        provider_id: meta.id.clone(),
                         priority: row.priority,
                         url,
                         source_type: "direct".to_string(),
                         capabilities: source_capabilities(meta),
-                        allowed_origins: effective_allowed_origins(meta, row.base_url.as_deref()),
+                        allowed_origins: effective_allowed_origins_for(
+                            meta,
+                            row.base_url.as_deref(),
+                        ),
                         is_trailer: false,
                         video_id: None,
                         season: target.season,
@@ -1187,16 +1572,14 @@ pub async fn resolve_providers(
                     if !mapping.is_trailer && selected_playable {
                         continue;
                     }
-                    let Some(source) =
-                        build_mapping_source(
-                            meta,
-                            row.priority,
-                            mapping,
-                            &target,
-                            frontend_url,
-                            row.base_url.as_deref(),
-                        )
-                    else {
+                    let Some(source) = build_mapping_source(
+                        meta,
+                        row.priority,
+                        mapping,
+                        &target,
+                        frontend_url,
+                        row.base_url.as_deref(),
+                    ) else {
                         continue;
                     };
                     if !source.is_trailer {
@@ -1228,18 +1611,28 @@ pub async fn resolve_providers(
         else {
             continue;
         };
-        let Some(meta) = find_provider(&mapping.provider_id) else {
+        let Some(meta) = definitions
+            .iter()
+            .find(|meta| meta.id == mapping.provider_id)
+        else {
             continue;
         };
         let provider_would_be_playable = provider_rows
             .iter()
             .find(|row| row.id == mapping.provider_id)
-            .map(|row| row.enabled && meta.supported_types.contains(&target.media_type.as_str()))
+            .map(|row| row.enabled && meta.supports_type(&target.media_type))
             .unwrap_or(false);
         if provider_would_be_playable {
             continue;
         }
-        if validate_mapping_url(meta.id, raw_url).is_err() {
+        let allowed = effective_allowed_origins_for(
+            meta,
+            provider_rows
+                .iter()
+                .find(|row| row.id == mapping.provider_id)
+                .and_then(|row| row.base_url.as_deref()),
+        );
+        if validate_mapping_url_with_origins(&meta.id, raw_url, None, &allowed).is_err() {
             continue;
         }
         let Ok(parsed) = url::Url::parse(raw_url) else {
@@ -1268,7 +1661,7 @@ pub async fn resolve_providers(
                     .iter()
                     .find(|row| row.id == mapping.provider_id)
                     .map(|row| row.name.clone())
-                    .unwrap_or_else(|| meta.name.to_string())
+                    .unwrap_or_else(|| meta.title.clone())
             });
         where_to_watch.push(WatchLink {
             name,

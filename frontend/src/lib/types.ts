@@ -168,6 +168,17 @@ export interface ProviderInfo {
   source_type: 'direct'
   capabilities: Capabilities
   allowed_origins: string[]
+  external_audio_switch?: boolean
+  adapter?: string
+}
+
+export interface AdminCatalogStatus {
+  installed_version: string | null
+  installed_at?: string | null
+  remote_version: string | null
+  update_available: boolean
+  source_url: string | null
+  error: string | null
 }
 
 export interface ResolveSource {

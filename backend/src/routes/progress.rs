@@ -120,12 +120,16 @@ async fn put_progress(
         ));
     }
     if let Some(provider_id) = body.provider_id.as_deref().map(str::trim) {
+        // Provider IDs may come from the runtime provider catalog, so only the
+        // storage format is validated here rather than the built-in registry.
         if !provider_id.is_empty()
-            && crate::providers::find_provider(provider_id).is_none()
-            && !matches!(provider_id, "direct" | "local" | "personal_library")
+            && (provider_id.len() > 64
+                || !provider_id
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.')))
         {
             return Err(ApiError::validation("Request validation failed")
-                .with_details(json!({"field": "provider_id", "reason": "unknown provider"})));
+                .with_details(json!({"field": "provider_id", "reason": "invalid provider"})));
         }
     }
     let input = ProgressInput {

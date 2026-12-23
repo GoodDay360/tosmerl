@@ -1,0 +1,154 @@
+{
+  "version": 1,
+  "providers": {
+    "framextv": {
+      "title": "frameXTV",
+      "id_type": {
+        "movie": "tmdb",
+        "tv": "tmdb",
+        "anime": "anilist"
+      },
+      "url_schema": {
+        "movie": "https://framextv.app/embed/{id}?type=movie&id={id}",
+        "tv": "https://framextv.app/embed/{id}/{season}/{episode}?type=tv&id={id}&season={season}&episode={episode}",
+        "anime": "https://framextv.app/embed/anime/{id}?type=anime&id={id}&season={season}&episode={episode}"
+      },
+      "capabilities": {
+        "progress": true,
+        "seek": true,
+        "resume": true,
+        "subtitles": true
+      },
+      "priority": 10
+    },
+    "anisrc": {
+      "title": "AniSrc",
+      "id_type": {
+        "anime": "mal"
+      },
+      "url_schema": {
+        "anime": "https://anisrc.ru/embed/anime/{id}/{episode}-{audio}?startAt={start_at}"
+      },
+      "capabilities": {
+        "progress": true,
+        "seek": false,
+        "resume": false,
+        "subtitles": true
+      },
+      "external_audio_switch": true,
+      "priority": 11
+    },
+    "vidsrc": {
+      "title": "VidSrc",
+      "id_type": {
+        "movie": [
+          "tmdb",
+          "imdb"
+        ],
+        "tv": [
+          "tmdb",
+          "imdb"
+        ]
+      },
+      "url_schema": {
+        "movie": "https://vidsrc.to/embed/movie/{id}",
+        "tv": "https://vidsrc.to/embed/tv/{id}/{season}/{episode}"
+      },
+      "capabilities": {
+        "progress": false,
+        "seek": false,
+        "resume": false,
+        "subtitles": false
+      },
+      "priority": 15
+    },
+    "superembed": {
+      "title": "SuperEmbed",
+      "id_type": {
+        "movie": [
+          "tmdb",
+          "imdb"
+        ],
+        "tv": [
+          "tmdb",
+          "imdb"
+        ]
+      },
+      "url_schema": {
+        "movie": "https://multiembed.mov/?video_id={id}&tmdb={tmdb}",
+        "tv": "https://multiembed.mov/?video_id={id}&tmdb={tmdb}&s={season}&e={episode}"
+      },
+      "capabilities": {
+        "progress": false,
+        "seek": false,
+        "resume": false,
+        "subtitles": false
+      },
+      "priority": 16
+    },
+    "youtube": {
+      "title": "YouTube",
+      "capabilities": {
+        "progress": true,
+        "seek": true,
+        "resume": true,
+        "subtitles": false
+      },
+      "priority": 20,
+      "supported_types": [
+        "movie",
+        "tv",
+        "anime"
+      ],
+      "supports_admin_mappings": true
+    },
+    "vimeo": {
+      "title": "Vimeo",
+      "capabilities": {
+        "progress": true,
+        "seek": true,
+        "resume": true,
+        "subtitles": false
+      },
+      "priority": 30,
+      "supported_types": [
+        "movie",
+        "tv",
+        "anime"
+      ],
+      "supports_admin_mappings": true
+    },
+    "internet_archive": {
+      "title": "Internet Archive",
+      "capabilities": {
+        "progress": false,
+        "seek": false,
+        "resume": false,
+        "subtitles": false
+      },
+      "priority": 40,
+      "supported_types": [
+        "movie",
+        "tv",
+        "anime"
+      ],
+      "supports_admin_mappings": true
+    },
+    "personal_library": {
+      "title": "Personal Library",
+      "capabilities": {
+        "progress": true,
+        "seek": true,
+        "resume": true,
+        "subtitles": false
+      },
+      "priority": 50,
+      "supported_types": [
+        "movie",
+        "tv",
+        "anime"
+      ],
+      "supports_admin_mappings": true
+    }
+  }
+}

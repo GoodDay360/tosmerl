@@ -1,4 +1,5 @@
-import type { MediaType, ResolveSource } from '@/lib/types'
+import { api } from '@/lib/http'
+import type { MediaType, ProviderInfo, ResolveSource } from '@/lib/types'
 import type { AdapterParseState, ProviderAdapter, ProviderInbound } from './types'
 import { frameXtvAdapter } from './frameXtv'
 import { anisrcAdapter } from './anisrc'
@@ -18,8 +19,75 @@ export const adapters: readonly ProviderAdapter[] = [
   internetArchiveAdapter,
 ]
 
-export function getAdapter(id: string): ProviderAdapter | null {
+// Effective provider metadata from the backend (`GET /providers`). This is
+// authoritative for the installed provider catalog, including providers added
+// by an admin sync, while built-in adapters keep their message parsers.
+let runtimeProviders: Record<string, ProviderInfo> = {}
+let registryPromise: Promise<void> | null = null
+
+export function setRuntimeProviders(items: readonly ProviderInfo[]): void {
+  const next: Record<string, ProviderInfo> = {}
+  for (const item of items) {
+    if (item && typeof item.id === 'string') next[item.id] = item
+  }
+  runtimeProviders = next
+}
+
+export function resetProviderRegistry(): void {
+  runtimeProviders = {}
+  registryPromise = null
+}
+
+export function runtimeProviderName(id: string): string | null {
+  const name = runtimeProviders[id]?.name
+  return typeof name === 'string' && name.trim() ? name : null
+}
+
+export function ensureProviderRegistry(): Promise<void> {
+  if (!registryPromise) {
+    registryPromise = api
+      .get<{ items?: ProviderInfo[] }>('/providers')
+      .then((response) => setRuntimeProviders(response?.items ?? []))
+      .catch(() => {
+        /* built-in adapters remain available */
+      })
+  }
+  return registryPromise
+}
+
+function builtinAdapter(id: string): ProviderAdapter | null {
   return adapters.find((adapter) => adapter.id === id) ?? null
+}
+
+function runtimeAdapter(info: ProviderInfo): ProviderAdapter {
+  const builtin = builtinAdapter(info.adapter ?? info.id) ?? builtinAdapter(info.id)
+  return {
+    id: info.id,
+    name: info.name,
+    supportedTypes: (info.supported_types?.length
+      ? info.supported_types
+      : (builtin?.supportedTypes ?? [])) as MediaType[],
+    capabilities: info.capabilities ??
+      builtin?.capabilities ?? { progress: false, seek: false, resume: false, subtitles: false },
+    sourceType: 'direct',
+    allowedOrigins: info.allowed_origins?.length ? info.allowed_origins : (builtin?.allowedOrigins ?? []),
+    externalAudioSwitch: info.external_audio_switch ?? builtin?.externalAudioSwitch,
+    readyOnLoad: builtin?.readyOnLoad,
+    buildEmbedUrl(source) {
+      return source.url || builtin?.buildEmbedUrl(source) || null
+    },
+    createState: builtin?.createState,
+    parseData(data, state) {
+      return builtin ? builtin.parseData(data, state) : null
+    },
+  }
+}
+
+export function getAdapter(id: string): ProviderAdapter | null {
+  const builtin = builtinAdapter(id)
+  const runtime = runtimeProviders[id]
+  if (runtime) return runtimeAdapter(runtime)
+  return builtin
 }
 
 function isHttpsOrigin(origin: string): boolean {

@@ -24,6 +24,7 @@ import {
   titleRefFor,
 } from '@/lib/endpoints'
 import { plainText } from '@/lib/text'
+import { ensureProviderRegistry } from '@/providers/adapters/registry'
 import { refreshAos } from '@/plugins/aos'
 import { usePreferencesStore } from '@/stores/preferences'
 import { useUiStore } from '@/stores/ui'
@@ -214,7 +215,10 @@ export default function TitleDetailPage() {
     setResolveData(null)
     setEpisodeProgress(null)
     try {
-      const fetchedDetail = await api.get<TitleDetail>(`/titles/${type()}/${encodeURIComponent(simklId())}`)
+      const [fetchedDetail] = await Promise.all([
+        api.get<TitleDetail>(`/titles/${type()}/${encodeURIComponent(simklId())}`),
+        ensureProviderRegistry(),
+      ])
       if (seq !== loadSeq) return
       setDetail(fetchedDetail)
       setFavorited(Boolean(fetchedDetail.user_state?.favorited))

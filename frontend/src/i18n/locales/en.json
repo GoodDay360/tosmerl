@@ -388,7 +388,18 @@
       "subtitles": "Subtitles",
       "origin": "Allowed origin",
       "frameXtvNote": "frameXTV resolves from stored external IDs (TMDB for movies/TV, AniList for anime).",
-      "baseUrl": "Hostname / base URL"
+      "baseUrl": "Hostname / base URL",
+      "catalogTitle": "Provider catalog",
+      "catalogInstalled": "Installed v{version}",
+      "catalogNotInstalled": "Not installed",
+      "catalogUpToDate": "Provider catalog is up to date (v{version}).",
+      "catalogUpdateAvailable": "A provider catalog update is available from the community repository (remote v{remote}, installed v{installed}). Sync to apply it.",
+      "catalogCheckFailed": "Could not check the provider catalog for updates: {error}",
+      "catalogSource": "Source",
+      "catalogSync": "Sync update",
+      "catalogSyncing": "Syncing…",
+      "catalogSyncConfirm": "Sync provider catalog to v{remote}? Existing provider edits (name, enabled, priority, base URL, rights) are kept, and new providers are added disabled for review.",
+      "catalogSynced": "Provider catalog synced."
     },
     "mappings": {
       "title": "Provider mappings",

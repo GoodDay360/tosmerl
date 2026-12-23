@@ -78,6 +78,7 @@ ENV APP_ENV=production \
     DATABASE_SSL_MODE=disable \
     DATABASE_MAX_CONNECTIONS=10 \
     SIMKL_CLIENT_ID=tosmerl-docker-demo \
+    PROVIDER_DATA_URL=https://raw.githubusercontent.com/GoodDay360/tosmerl/main/providers.json \
     ADMIN_USER=admin
 
 USER tosmerl

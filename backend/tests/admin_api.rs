@@ -80,6 +80,7 @@ fn test_config(db_config: DbConfig) -> Config {
         database: db_config,
         frontend_url: Some(FRONTEND_ORIGIN.to_string()),
         frontend_dist: None,
+        provider_data_url: None,
         simkl: None,
         admin_user: None,
         admin_password: None,

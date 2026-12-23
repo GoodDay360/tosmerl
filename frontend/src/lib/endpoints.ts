@@ -1,4 +1,5 @@
 import { api } from './http'
+import { runtimeProviderName } from '@/providers/adapters/registry'
 import type { AdminProvider, Episode, MediaType, Paged, ProgressView, TitleDetail } from './types'
 
 export function titleRefFor(simklId: string | number): string {
@@ -84,6 +85,8 @@ export async function fetchTitleDetail(type: MediaType, simklId: string): Promis
 }
 
 export function providerDisplayName(providerId: string): string {
+  const runtimeName = runtimeProviderName(providerId)
+  if (runtimeName) return runtimeName
   switch (providerId) {
     case 'framextv':
       return 'frameXTV'

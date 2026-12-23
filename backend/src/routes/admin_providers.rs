@@ -1,7 +1,7 @@
 use axum::{
     extract::{rejection::JsonRejection, Path, Query, State},
     http::StatusCode,
-    routing::{get, patch},
+    routing::{get, patch, post},
     Extension, Json, Router,
 };
 use serde::Deserialize;
@@ -13,9 +13,11 @@ use crate::{
     admin::AdminContext,
     client_ip::ClientIp,
     error::{ApiError, ApiResult},
+    provider_catalog::{self, ProviderCatalogStatus, SyncCatalogError},
     providers::{
-        self, effective_allowed_origins, find_provider, normalize_provider_base_url,
-        validate_mapping_url_with_base, validate_video_id, AdminProvider, MappingRow, MappingView,
+        self, effective_allowed_origins_for, load_effective_providers, normalize_provider_base_url,
+        validate_mapping_url_with_origins, validate_video_id, AdminProvider, EffectiveProvider,
+        MappingRow, MappingView,
     },
     routes::{audit_admin, page_limit, parse_json, parse_query, parse_uuid_path, validation_error},
     services::{self, parse_title_ref},
@@ -25,7 +27,11 @@ use crate::{
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/providers", get(list_providers))
-        .route("/providers/{id}", patch(update_provider).delete(delete_provider))
+        .route("/providers/sync", post(sync_providers))
+        .route(
+            "/providers/{id}",
+            patch(update_provider).delete(delete_provider),
+        )
         .route("/provider-defaults", patch(update_provider_defaults))
         .route(
             "/provider-mappings",
@@ -35,6 +41,12 @@ pub fn router() -> Router<AppState> {
             "/provider-mappings/{id}",
             patch(update_mapping).delete(delete_mapping),
         )
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProvidersQuery {
+    refresh: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -254,9 +266,10 @@ fn validate_mapping_url_field(
     provider_id: &str,
     raw: &str,
     base_url: Option<&str>,
+    allowed_origins: &[String],
 ) -> ApiResult<String> {
     let trimmed = raw.trim();
-    validate_mapping_url_with_base(provider_id, trimmed, base_url)
+    validate_mapping_url_with_origins(provider_id, trimmed, base_url, allowed_origins)
         .map_err(|reason| validation_error("url", reason))?;
     Ok(trimmed.to_string())
 }
@@ -298,28 +311,103 @@ async fn load_mapping_row(
     .await
 }
 
-async fn list_providers(
-    State(state): State<AppState>,
-    _admin: AdminContext,
-) -> ApiResult<Json<Value>> {
+async fn providers_payload(state: &AppState, refresh: bool) -> ApiResult<Value> {
     let items = providers::list_admin_providers(&state.pool)
         .await
         .map_err(ApiError::internal)?;
     let defaults = providers::load_provider_defaults(&state.pool)
         .await
         .map_err(ApiError::internal)?;
-    Ok(Json(json!({ "items": items, "defaults": defaults })))
+    let catalog = provider_catalog::catalog_status(
+        &state.pool,
+        state.config.provider_data_url.as_deref(),
+        refresh,
+    )
+    .await;
+    Ok(json!({ "items": items, "defaults": defaults, "catalog": catalog }))
 }
 
-fn validate_default_provider(media_type: &str, provider_id: &str) -> ApiResult<String> {
+async fn list_providers(
+    State(state): State<AppState>,
+    _admin: AdminContext,
+    payload: Result<Query<ProvidersQuery>, axum::extract::rejection::QueryRejection>,
+) -> ApiResult<Json<Value>> {
+    let query = parse_query(payload)?;
+    let refresh = matches!(
+        query.refresh.as_deref().map(str::trim),
+        Some("1") | Some("true")
+    );
+    Ok(Json(providers_payload(&state, refresh).await?))
+}
+
+async fn sync_providers(
+    State(state): State<AppState>,
+    admin: AdminContext,
+    Extension(client_ip): Extension<ClientIp>,
+) -> ApiResult<Json<Value>> {
+    let context = admin.0;
+    let before = provider_catalog::catalog_status(
+        &state.pool,
+        state.config.provider_data_url.as_deref(),
+        false,
+    )
+    .await;
+    let (document, catalog): (_, ProviderCatalogStatus) =
+        provider_catalog::sync_catalog(&state.pool, state.config.provider_data_url.as_deref())
+            .await
+            .map_err(|error| match error {
+                SyncCatalogError::NotConfigured => ApiError::new(
+                    StatusCode::BAD_REQUEST,
+                    "PROVIDER_CATALOG_NOT_CONFIGURED",
+                    "Provider catalog URL is not configured",
+                ),
+                SyncCatalogError::Fetch(reason) => ApiError::new(
+                    StatusCode::BAD_GATEWAY,
+                    "PROVIDER_CATALOG_UNAVAILABLE",
+                    "Could not fetch provider catalog",
+                )
+                .with_details(json!({ "reason": reason })),
+                SyncCatalogError::Database(error) => ApiError::internal(error),
+            })?;
+    let mut tx = state.pool.begin().await.map_err(ApiError::internal)?;
+    audit_admin(
+        &mut tx,
+        &context,
+        "admin.provider_catalog.sync",
+        Some("provider_catalog"),
+        None,
+        Some("providers.json"),
+        Some(document.version.as_str()),
+        json!({
+            "previous_version": before.installed_version,
+            "remote_before": before.remote_version,
+            "installed_version": catalog.installed_version,
+            "provider_count": document.providers.len(),
+        }),
+        client_ip.0,
+    )
+    .await?;
+    tx.commit().await.map_err(ApiError::internal)?;
+    let mut response = providers_payload(&state, false).await?;
+    if let Some(object) = response.as_object_mut() {
+        object.insert("catalog".to_string(), json!(catalog));
+    }
+    Ok(Json(response))
+}
+
+fn validate_default_provider(
+    definitions: &[EffectiveProvider],
+    media_type: &str,
+    provider_id: &str,
+) -> ApiResult<String> {
     let trimmed = provider_id.trim();
-    let Some(meta) = find_provider(trimmed) else {
+    let Some(meta) = definitions.iter().find(|provider| provider.id == trimmed) else {
         return Err(validation_error(
             media_type,
             "default provider must be a known provider",
         ));
     };
-    if !meta.supported_types.contains(&media_type) {
+    if !meta.supports_type(media_type) {
         return Err(validation_error(
             media_type,
             "default provider does not support this media type",
@@ -345,16 +433,19 @@ async fn update_provider_defaults(
     let before = providers::load_provider_defaults(&state.pool)
         .await
         .map_err(ApiError::internal)?;
+    let definitions = load_effective_providers(&state.pool)
+        .await
+        .map_err(ApiError::internal)?;
     let movie = match body.movie.as_deref() {
-        Some(value) => validate_default_provider("movie", value)?,
+        Some(value) => validate_default_provider(&definitions, "movie", value)?,
         None => before.movie.clone(),
     };
     let tv = match body.tv.as_deref() {
-        Some(value) => validate_default_provider("tv", value)?,
+        Some(value) => validate_default_provider(&definitions, "tv", value)?,
         None => before.tv.clone(),
     };
     let anime = match body.anime.as_deref() {
-        Some(value) => validate_default_provider("anime", value)?,
+        Some(value) => validate_default_provider(&definitions, "anime", value)?,
         None => before.anime.clone(),
     };
 
@@ -402,7 +493,13 @@ async fn delete_provider(
     Path(provider_id): Path<String>,
 ) -> ApiResult<StatusCode> {
     let context = admin.0;
-    if find_provider(&provider_id).is_none() {
+    let definitions = load_effective_providers(&state.pool)
+        .await
+        .map_err(ApiError::internal)?;
+    if !definitions
+        .iter()
+        .any(|provider| provider.id == provider_id)
+    {
         return Err(provider_not_found());
     }
     let mut tx = state.pool.begin().await.map_err(ApiError::internal)?;
@@ -436,13 +533,12 @@ async fn delete_provider(
             ),
         ));
     }
-    let mapping_count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM provider_mappings WHERE provider_id = $1",
-    )
-    .bind(&provider_id)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(ApiError::internal)?;
+    let mapping_count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM provider_mappings WHERE provider_id = $1")
+            .bind(&provider_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(ApiError::internal)?;
     if mapping_count > 0 {
         return Err(validation_error(
             "provider",
@@ -455,6 +551,17 @@ async fn delete_provider(
         .execute(&mut *tx)
         .await
         .map_err(ApiError::internal)?;
+    sqlx::query(
+        r#"
+        INSERT INTO provider_catalog_tombstones (provider_id)
+        VALUES ($1)
+        ON CONFLICT (provider_id) DO NOTHING
+        "#,
+    )
+    .bind(&provider_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(ApiError::internal)?;
     audit_admin(
         &mut tx,
         &context,
@@ -501,7 +608,13 @@ async fn update_provider(
             "At least one provider field is required",
         ));
     }
-    let Some(meta) = find_provider(&provider_id) else {
+    let definitions = load_effective_providers(&state.pool)
+        .await
+        .map_err(ApiError::internal)?;
+    let Some(meta) = definitions
+        .iter()
+        .find(|provider| provider.id == provider_id)
+    else {
         return Err(provider_not_found());
     };
     if let Some(priority) = body.priority {
@@ -522,7 +635,8 @@ async fn update_provider(
     let base_url_patch: Option<Option<String>> = match body.base_url.as_deref() {
         Some(raw) if raw.trim().is_empty() => Some(None),
         Some(raw) => Some(Some(
-            normalize_provider_base_url(raw).map_err(|reason| validation_error("base_url", reason))?,
+            normalize_provider_base_url(raw)
+                .map_err(|reason| validation_error("base_url", reason))?,
         )),
         None => None,
     };
@@ -637,22 +751,20 @@ async fn update_provider(
     tx.commit().await.map_err(ApiError::internal)?;
 
     Ok(Json(AdminProvider {
-        id: meta.id.to_string(),
+        id: meta.id.clone(),
         name: updated.name.clone(),
         enabled: updated.enabled,
         priority: updated.priority,
-        supported_types: meta
-            .supported_types
-            .iter()
-            .map(|value| (*value).to_string())
-            .collect(),
+        supported_types: meta.supported_types.clone(),
         source_type: "direct".to_string(),
         capabilities: meta.capabilities,
-        allowed_origins: effective_allowed_origins(meta, updated.base_url.as_deref()),
+        allowed_origins: effective_allowed_origins_for(meta, updated.base_url.as_deref()),
         base_url: updated.base_url,
         rights_source: updated.rights_source,
         rights_url: updated.rights_url,
         supports_admin_mappings: meta.supports_admin_mappings,
+        external_audio_switch: meta.external_audio_switch,
+        adapter: meta.adapter.clone(),
     }))
 }
 
@@ -669,7 +781,13 @@ async fn list_mappings(
         .filter(|value| !value.is_empty())
         .map(ToString::to_string);
     if let Some(provider_id) = provider_filter.as_deref() {
-        if find_provider(provider_id).is_none() {
+        let definitions = load_effective_providers(&state.pool)
+            .await
+            .map_err(ApiError::internal)?;
+        if !definitions
+            .iter()
+            .any(|provider| provider.id == provider_id)
+        {
             return Err(provider_not_found());
         }
     }
@@ -734,7 +852,13 @@ async fn create_mapping(
         }
     }
     let provider_id = body.provider_id.trim().to_string();
-    let Some(meta) = find_provider(&provider_id) else {
+    let definitions = load_effective_providers(&state.pool)
+        .await
+        .map_err(ApiError::internal)?;
+    let Some(meta) = definitions
+        .iter()
+        .find(|provider| provider.id == provider_id)
+    else {
         return Err(provider_not_found());
     };
     if !meta.supports_admin_mappings {
@@ -757,6 +881,7 @@ async fn create_mapping(
     let Some((provider_base_url,)) = provider_row else {
         return Err(provider_not_found());
     };
+    let allowed_origins = effective_allowed_origins_for(meta, provider_base_url.as_deref());
     let url = match body
         .url
         .as_deref()
@@ -767,6 +892,7 @@ async fn create_mapping(
             &provider_id,
             raw,
             provider_base_url.as_deref(),
+            &allowed_origins,
         )?),
         None => None,
     };
@@ -885,12 +1011,21 @@ async fn update_mapping(
             .await
             .map_err(ApiError::internal)?
             .flatten();
+    let definitions = load_effective_providers(&state.pool)
+        .await
+        .map_err(ApiError::internal)?;
+    let allowed_origins = definitions
+        .iter()
+        .find(|provider| provider.id == existing.provider_id)
+        .map(|provider| effective_allowed_origins_for(provider, provider_base_url.as_deref()))
+        .unwrap_or_default();
     let new_url = match body.url.as_deref() {
         Some(raw) if raw.trim().is_empty() => None,
         Some(raw) => Some(validate_mapping_url_field(
             &existing.provider_id,
             raw,
             provider_base_url.as_deref(),
+            &allowed_origins,
         )?),
         None => existing.url.clone(),
     };

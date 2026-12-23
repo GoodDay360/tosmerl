@@ -80,6 +80,7 @@ fn test_config(db_config: DbConfig, mode: ServerMode) -> Config {
         database: db_config,
         frontend_url: Some(FRONTEND_ORIGIN.to_string()),
         frontend_dist: None,
+        provider_data_url: None,
         simkl: None,
         admin_user: None,
         admin_password: None,
@@ -1238,11 +1239,7 @@ async fn static_frontend_csp_nonce_and_spa_guards() {
         "public, max-age=31536000, immutable"
     );
 
-    let service_worker = send(
-        &app,
-        request(Method::GET, "/sw.js", None, None, None, None),
-    )
-    .await;
+    let service_worker = send(&app, request(Method::GET, "/sw.js", None, None, None, None)).await;
     assert_eq!(service_worker.status(), StatusCode::OK);
     assert_eq!(
         service_worker
@@ -1269,14 +1266,7 @@ async fn static_frontend_csp_nonce_and_spa_guards() {
 
     let manifest = send(
         &app,
-        request(
-            Method::GET,
-            "/manifest.webmanifest",
-            None,
-            None,
-            None,
-            None,
-        ),
+        request(Method::GET, "/manifest.webmanifest", None, None, None, None),
     )
     .await;
     assert_eq!(manifest.status(), StatusCode::OK);
@@ -1703,18 +1693,16 @@ async fn session_cookie_lasts_thirty_days_and_renews_before_expiry() {
     // A fresh session is not rewritten on every request.
     let fresh_me = send(
         &app,
-        request(
-            Method::GET,
-            "/api/auth/me",
-            Some(&cookie),
-            None,
-            None,
-            None,
-        ),
+        request(Method::GET, "/api/auth/me", Some(&cookie), None, None, None),
     )
     .await;
     assert_eq!(fresh_me.status(), StatusCode::OK);
-    assert!(fresh_me.headers().get_all(header::SET_COOKIE).iter().next().is_none());
+    assert!(fresh_me
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .next()
+        .is_none());
 
     // Simulate activity late in the 30-day window: the session and cookie renew.
     sqlx::query(
@@ -1726,14 +1714,7 @@ async fn session_cookie_lasts_thirty_days_and_renews_before_expiry() {
     .unwrap();
     let me = send(
         &app,
-        request(
-            Method::GET,
-            "/api/auth/me",
-            Some(&cookie),
-            None,
-            None,
-            None,
-        ),
+        request(Method::GET, "/api/auth/me", Some(&cookie), None, None, None),
     )
     .await;
     assert_eq!(me.status(), StatusCode::OK);

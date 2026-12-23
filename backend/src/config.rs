@@ -225,6 +225,7 @@ pub struct Config {
     pub database: DbConfig,
     pub frontend_url: Option<String>,
     pub frontend_dist: Option<PathBuf>,
+    pub provider_data_url: Option<String>,
     pub simkl: Option<SimklConfig>,
     pub admin_user: Option<String>,
     pub admin_password: Option<SecretString>,
@@ -634,6 +635,30 @@ fn parse_frontend_dist(app_env: AppEnv) -> Result<Option<PathBuf>, ConfigError> 
     Ok(Some(canonical))
 }
 
+/// Optional runtime provider catalog URL. Empty or unset uses the repository
+/// copy so provider definitions can be updated without rebuilding the server.
+fn parse_provider_data_url() -> Result<Option<String>, ConfigError> {
+    let raw = optional_trimmed("PROVIDER_DATA_URL")?;
+    let value =
+        raw.unwrap_or_else(|| crate::provider_catalog::DEFAULT_PROVIDER_DATA_URL.to_string());
+    let url = Url::parse(&value)
+        .map_err(|_| ConfigError::new("PROVIDER_DATA_URL must be a valid URL"))?;
+    if url.scheme() != "https" {
+        return Err(ConfigError::new("PROVIDER_DATA_URL must use https"));
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(ConfigError::new(
+            "PROVIDER_DATA_URL must not include credentials",
+        ));
+    }
+    if url.host_str().is_none() {
+        return Err(ConfigError::new(
+            "PROVIDER_DATA_URL must include a hostname",
+        ));
+    }
+    Ok(Some(value))
+}
+
 /// Load and validate server configuration for the already-resolved mode.
 /// Only variables required by that mode are read or validated.
 pub fn load_config(mode: ServerMode) -> Result<Config, ConfigError> {
@@ -681,6 +706,7 @@ pub fn load_config(mode: ServerMode) -> Result<Config, ConfigError> {
             database,
             frontend_url: None,
             frontend_dist: None,
+            provider_data_url: None,
             simkl: None,
             admin_user: None,
             admin_password: None,
@@ -699,6 +725,7 @@ pub fn load_config(mode: ServerMode) -> Result<Config, ConfigError> {
             let frontend_url = validate_origin(frontend_raw.trim())
                 .map_err(|reason| ConfigError::new(format!("FRONTEND_URL: {reason}")))?;
             let frontend_dist = parse_frontend_dist(app_env)?;
+            let provider_data_url = parse_provider_data_url()?;
             let simkl = parse_simkl_config()?;
             let (admin_user, admin_password) = parse_admin_settings(app_env)?;
             let login_limits = Some(LoginLimits {
@@ -722,6 +749,7 @@ pub fn load_config(mode: ServerMode) -> Result<Config, ConfigError> {
                 database,
                 frontend_url: Some(frontend_url),
                 frontend_dist,
+                provider_data_url,
                 simkl: Some(simkl),
                 admin_user,
                 admin_password,

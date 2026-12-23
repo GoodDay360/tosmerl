@@ -5,6 +5,8 @@ catalog metadata, links out to licensed/direct embed providers for playback, and
 favorites, categories and watch progress in PostgreSQL. TosMerl stores no video files and does not
 proxy or rehost posters.
 
+![TosMerl home page with sample catalog data](docs/screenshots/home.png)
+
 ## Stack
 
 - Frontend: SolidJS, TypeScript, Vite, Kobalte, Tailwind CSS, @solidjs/router, AOS,
@@ -24,9 +26,10 @@ PostgreSQL natively for its jobs.
 ```text
 /frontend    SolidJS app, TypeScript, its own package.json and .env.example
 /backend     Rust server, migrations, .sqlx, its own .env.example
-/docs        Setup guides, environment reference, external API guide, OpenAPI 3.1 file
+/docs        Setup guides, environment reference, external API guide, OpenAPI 3.1 file, screenshots
 /scripts     PowerShell and Bash setup/dev/build scripts
 /.github     CI workflow
+providers.json  Versioned runtime provider catalog (admin-synced)
 README.md, CONTRIBUTING.md, SECURITY.md, LICENSE
 ```
 
@@ -212,8 +215,18 @@ coalesced, and stale copies are served for a bounded window during outages or ra
 Embed playback currently uses direct providers: YouTube, Vimeo and Internet Archive mappings, the
 built-in Personal Library provider (`personal_library`) for admin-mapped direct HTML5 media URLs or
 local paths, plus the frameXTV (`https://framextv.app`) and anime-only AniSrc (`https://anisrc.ru`)
-embed providers resolved from stored Simkl external IDs. AniSrc uses the watch page's external
-SUB/DUB switch because its embed URL encodes the audio track. Admins can configure a separate
+embed providers resolved from stored Simkl external IDs. AniSrc uses the MAL ID and the watch page's
+external SUB/DUB switch because its embed URL encodes the audio track.
+
+Provider definitions can be updated without rebuilding the backend or frontend. The versioned
+catalog is the root [`providers.json`](providers.json) (`version` plus `providers`; each provider has
+`id_type`, `url_schema`, `capabilities`, `priority`; allowed origins are derived from the URL
+templates). The backend reads it from `PROVIDER_DATA_URL` (default: this repository's raw file) and
+checks for a newer version. Admins see **Provider catalog** in Admin -> Providers with an update
+notice and choose **Sync update** to install it; playback metadata and CSP origins then come from
+the installed catalog. Syncing keeps admin edits (name, enabled, priority, base URL, rights) on
+existing providers, adds new providers disabled for review, and does not re-create providers an
+admin deleted. Built-in metadata remains the fallback until the first sync. Admins can configure a separate
 default provider for movies, TV and anime in the dashboard. Personal Library starts disabled until an
 admin enables it, attests rights and maps a title; it supports progress, seek and resume. Only titles
 a provider is permitted to show are mapped. When no provider is playable, the watch page shows

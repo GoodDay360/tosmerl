@@ -94,6 +94,7 @@ fn test_config(db_config: DbConfig, mode: ServerMode) -> Config {
             None
         },
         frontend_dist: None,
+        provider_data_url: None,
         simkl: None,
         admin_user: None,
         admin_password: None,

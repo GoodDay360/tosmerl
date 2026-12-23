@@ -165,6 +165,7 @@ fn app_config(db_config: DbConfig, base_url: &str) -> Config {
         database: db_config,
         frontend_url: Some(FRONTEND_ORIGIN.to_string()),
         frontend_dist: None,
+        provider_data_url: None,
         simkl: Some(SimklConfig {
             client_id: SecretString::new("test-client-id-not-real"),
             max_requests_per_second: 10,

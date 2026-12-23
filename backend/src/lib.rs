@@ -12,6 +12,7 @@ pub mod extapi;
 pub mod middleware;
 pub mod models;
 pub mod openapi;
+pub mod provider_catalog;
 pub mod provider_origins;
 pub mod providers;
 pub mod rate_limit;
