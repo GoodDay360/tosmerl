@@ -30,8 +30,19 @@
   .fx-watch-episodes {
     max-height: 420px;
   }
+  .fx-episode-nav {
+    gap: 8px;
+  }
+  .fx-episode-nav > .flex-grow-1 {
+    display: none;
+  }
   .fx-episode-nav .fx-btn {
     flex: 1 1 0;
+    min-width: 0;
+    padding-inline: 8px;
+  }
+  .fx-episode-nav .fx-btn-content {
+    gap: 4px;
   }
   .fx-watch-title {
     max-width: 100%;
