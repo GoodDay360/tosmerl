@@ -31,6 +31,7 @@ describe('ui kit smoke', () => {
     const input = screen.getByLabelText('Name') as HTMLInputElement
     fireEvent.input(input, { target: { value: 'Matrix' } })
     expect(value()).toBe('Matrix')
+    expect(input.closest('.fx-field')?.classList.contains('fx-field--filled')).toBe(true)
   })
 
   it('renders controlled switch and checkbox', () => {

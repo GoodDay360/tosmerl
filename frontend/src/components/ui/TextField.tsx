@@ -68,6 +68,7 @@ export function TextField(props: TextFieldProps) {
     return Array.isArray(local.errorMessages) ? local.errorMessages : [local.errorMessages]
   }
   const dense = () => local.density === 'compact'
+  const filled = () => String(local.value ?? '').length > 0
   const showDetails = () =>
     local.hideDetails !== true && !(local.hideDetails === 'auto' && errors().length === 0 && !local.hint)
   return (
@@ -83,6 +84,7 @@ export function TextField(props: TextFieldProps) {
         'fx-field',
         local.prependInnerIcon ? 'fx-field--prepend' : '',
         dense() ? 'fx-field--dense' : '',
+        filled() ? 'fx-field--filled' : '',
         errors().length ? 'fx-field--invalid' : '',
         local.class ?? '',
       ]
