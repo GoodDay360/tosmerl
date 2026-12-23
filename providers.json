@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "providers": {
     "framextv": {
       "title": "frameXTV",
@@ -54,6 +54,23 @@
       },
       "external_audio_switch": true,
       "priority": 12
+    },
+    "anipm": {
+      "title": "AniPM",
+      "id_type": {
+        "anime": "mal"
+      },
+      "url_schema": {
+        "anime": "https://ani.pm/embed/mal/{id}/{episode}/{audio}"
+      },
+      "capabilities": {
+        "progress": false,
+        "seek": false,
+        "resume": false,
+        "subtitles": true
+      },
+      "external_audio_switch": true,
+      "priority": 13
     },
     "vidsrc": {
       "title": "VidSrc",
