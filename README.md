@@ -5,7 +5,7 @@ catalog metadata, links out to licensed/direct embed providers for playback, and
 favorites, categories and watch progress in PostgreSQL. TosMerl stores no video files and does not
 proxy or rehost posters.
 
-![TosMerl home page with sample catalog data](docs/screenshots/home.png)
+![TosMerl sign-in page from the live deployment](docs/screenshots/home.png)
 
 ## Stack
 
