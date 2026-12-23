@@ -66,6 +66,18 @@
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow: 0 8px 22px -10px rgba(0, 0, 0, 0.85);
   backdrop-filter: blur(10px);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-4px);
+  transition:
+    opacity 0.16s ease,
+    transform 0.16s ease;
+}
+.fx-player-audio-switch.is-visible,
+.fx-player-audio-switch:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
 }
 .fx-player-audio-btn {
   min-width: 42px;

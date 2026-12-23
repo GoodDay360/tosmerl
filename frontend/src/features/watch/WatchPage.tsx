@@ -5,13 +5,7 @@ import { useTypedI18n } from '@/i18n'
 import { api, apiFetch } from '@/lib/http'
 import { translateError } from '@/lib/errors'
 import { formatClock } from '@/lib/intl'
-import {
-  findProgressForEpisode,
-  hasProgressSlot,
-  progressQuery,
-  sortEpisodes,
-  titleRefFor,
-} from '@/lib/endpoints'
+import { findProgressForEpisode, hasProgressSlot, progressQuery, sortEpisodes, titleRefFor } from '@/lib/endpoints'
 import { ProgressTracker, planInitialResume, planSwitchResume, type ProgressPayload } from '@/lib/progress'
 import { getAdapter, orderedPlayableSources, pickNextSource } from '@/providers/adapters/registry'
 import { useUiStore } from '@/stores/ui'
@@ -64,9 +58,7 @@ export default function WatchPage() {
     return Number.isFinite(n) && n >= 1 ? Math.trunc(n) : 1
   })
   const restartRequested = createMemo(() => queryString(location.query.restart) === '1')
-  const [audio, setAudio] = createSignal<AudioVariant>(
-    queryString(location.query.audio) === 'dub' ? 'dub' : 'sub',
-  )
+  const [audio, setAudio] = createSignal<AudioVariant>(queryString(location.query.audio) === 'dub' ? 'dub' : 'sub')
 
   const [detail, setDetail] = createSignal<TitleDetail | null>(null)
   const [episodes, setEpisodes] = createSignal<Episode[]>([])
@@ -91,9 +83,69 @@ export default function WatchPage() {
   const [resumeUnsupported, setResumeUnsupported] = createSignal(false)
   const [watchedLocally, setWatchedLocally] = createSignal(false)
   const [markBusy, setMarkBusy] = createSignal(false)
+  const [audioSwitchVisible, setAudioSwitchVisible] = createSignal(false)
 
   let tracker: ProgressTracker | null = null
   let resolveSeq = 0
+  let audioSwitchTimer: ReturnType<typeof setTimeout> | null = null
+  let playerPointerInside = false
+  let audioSwitchFocused = false
+
+  function clearAudioSwitchTimer(): void {
+    if (audioSwitchTimer) clearTimeout(audioSwitchTimer)
+    audioSwitchTimer = null
+  }
+
+  function showAudioSwitch(autoHideMs?: number): void {
+    clearAudioSwitchTimer()
+    setAudioSwitchVisible(true)
+    if (autoHideMs && audioSwitchTimer === null) {
+      audioSwitchTimer = setTimeout(() => {
+        audioSwitchTimer = null
+        if (!playerPointerInside && !audioSwitchFocused) setAudioSwitchVisible(false)
+      }, autoHideMs)
+    }
+  }
+
+  function hideAudioSwitch(): void {
+    clearAudioSwitchTimer()
+    if (!audioSwitchFocused) setAudioSwitchVisible(false)
+  }
+
+  function onPlayerPointerEnter(event: PointerEvent): void {
+    if (event.pointerType === 'touch') return
+    playerPointerInside = true
+    showAudioSwitch()
+  }
+
+  function onPlayerPointerMove(event: PointerEvent): void {
+    if (event.pointerType === 'touch') return
+    playerPointerInside = true
+    showAudioSwitch()
+  }
+
+  function onPlayerPointerLeave(event: PointerEvent): void {
+    if (event.pointerType === 'touch') return
+    playerPointerInside = false
+    hideAudioSwitch()
+  }
+
+  function onPlayerPointerDown(event: PointerEvent): void {
+    // Touch devices have no hover: show briefly on tap, then auto-hide.
+    if (event.pointerType === 'touch') showAudioSwitch(3000)
+  }
+
+  function onAudioSwitchFocusIn(): void {
+    audioSwitchFocused = true
+    showAudioSwitch()
+  }
+
+  function onAudioSwitchFocusOut(event: FocusEvent): void {
+    const next = event.relatedTarget as Node | null
+    if (next && (event.currentTarget as HTMLElement).contains(next)) return
+    audioSwitchFocused = false
+    if (!playerPointerInside) hideAudioSwitch()
+  }
 
   const allPlayableSources = createMemo(() => orderedPlayableSources(resolveData()?.sources ?? [], []))
   const serverLabels = createMemo(() => {
@@ -231,8 +283,7 @@ export default function WatchPage() {
     if (!sources.length) return
     const queryProvider = queryString(location.query.provider) ?? null
     const preferredProviderId = queryProvider ?? resolveData()?.selected_provider_id ?? null
-    const preferred =
-      (preferredProviderId && sources.find((s) => s.provider_id === preferredProviderId)) || sources[0]
+    const preferred = (preferredProviderId && sources.find((s) => s.provider_id === preferredProviderId)) || sources[0]
     selectSource(preferred, 'initial')
     if (initialProgress()?.watched) setWatchedLocally(true)
   }
@@ -390,6 +441,9 @@ export default function WatchPage() {
 
   async function load(): Promise<void> {
     destroyTracker()
+    playerPointerInside = false
+    audioSwitchFocused = false
+    hideAudioSwitch()
     setLoading(true)
     setError('')
     setDetail(null)
@@ -460,6 +514,7 @@ export default function WatchPage() {
   )
   onCleanup(() => {
     destroyTracker()
+    clearAudioSwitchTimer()
   })
 
   return (
@@ -572,7 +627,13 @@ export default function WatchPage() {
                     </div>
                   </Show>
 
-                  <Card class="fx-player-shell overflow-hidden position-relative">
+                  <Card
+                    class="fx-player-shell overflow-hidden position-relative"
+                    onPointerEnter={onPlayerPointerEnter}
+                    onPointerMove={onPlayerPointerMove}
+                    onPointerLeave={onPlayerPointerLeave}
+                    onPointerDown={onPlayerPointerDown}
+                  >
                     <Show
                       when={!resolveLoading()}
                       fallback={
@@ -685,7 +746,14 @@ export default function WatchPage() {
                       </Switch>
                     </Show>
                     <Show when={!resolveLoading() && activeSource() && providerNeedsAudioSwitch()}>
-                      <div class="fx-player-audio-switch" role="group" aria-label={t('watch.audioLanguage')}>
+                      <div
+                        class="fx-player-audio-switch"
+                        classList={{ 'is-visible': audioSwitchVisible() }}
+                        role="group"
+                        aria-label={t('watch.audioLanguage')}
+                        onFocusIn={onAudioSwitchFocusIn}
+                        onFocusOut={onAudioSwitchFocusOut}
+                      >
                         <button
                           type="button"
                           class="fx-player-audio-btn"
