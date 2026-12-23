@@ -229,6 +229,7 @@
     "nowPlaying": "កំពុងចាក់",
     "loadingPlayer": "កំពុងផ្ទុកកម្មវិធីចាក់…",
     "provider": "អ្នកផ្តល់សេវា",
+    "serverLabel": "Pro-{number}",
     "chooseProvider": "ជ្រើសរើសអ្នកផ្តល់សេវា",
     "providerFailed": "{provider} ផ្ទុកមិនបានទេ។ កំពុងសាកល្បងអ្នកផ្តល់សេវាបន្ទាប់។",
     "allProvidersFailed": "គ្មានអ្នកផ្តល់សេវាណាមួយអាចផ្ទុករឿងនេះបានទេ។",
@@ -360,6 +361,7 @@
     "users": "អ្នកប្រើ",
     "providers": {
       "title": "អ្នកផ្តល់សេវា",
+      "name": "ស្លាកអ្នកផ្តល់សេវា",
       "priority": "អាទិភាព (លេខតូចដំណើរការមុន)",
       "rightsSource": "ប្រភពសិទ្ធិ",
       "rightsSourceRequired": "សូមបញ្ចូលមូលដ្ឋានសិទ្ធិ មុននឹងបើក។",

@@ -118,6 +118,7 @@ export function Select(props: SelectProps) {
       class={[
         'fx-field',
         'fx-field--select',
+        local.label ? 'fx-field--labeled' : '',
         local.prependInnerIcon ? 'fx-field--prepend' : '',
         dense() ? 'fx-field--dense' : '',
         hasValue() ? 'fx-field--filled' : '',

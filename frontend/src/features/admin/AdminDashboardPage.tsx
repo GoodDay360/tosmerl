@@ -32,6 +32,7 @@ interface PagedResponse<T> {
 }
 
 interface ProviderDraft {
+  name: string
   enabled: boolean
   priority: number | string
   base_url: string
@@ -200,6 +201,7 @@ export default function AdminDashboardPage() {
       const drafts: Record<string, ProviderDraft> = {}
       for (const p of nextProviders) {
         drafts[p.id] = {
+          name: p.name,
           enabled: p.enabled,
           priority: p.priority,
           base_url: p.base_url ?? '',
@@ -367,6 +369,7 @@ export default function AdminDashboardPage() {
     setProviderSaving(provider.id)
     try {
       const updated = await api.patch<AdminProvider>(`/admin/providers/${provider.id}`, {
+        name: draft.name.trim(),
         enabled: draft.enabled,
         priority: Number(draft.priority),
         base_url: draft.base_url.trim(),
@@ -376,6 +379,7 @@ export default function AdminDashboardPage() {
       setProviderDrafts((current) => ({
         ...current,
         [provider.id]: {
+          name: updated.name,
           enabled: updated.enabled,
           priority: updated.priority,
           base_url: updated.base_url ?? '',
@@ -865,6 +869,15 @@ export default function AdminDashboardPage() {
                       </div>
                       <Show when={providerDrafts()[provider.id]}>
                         <div class="fx-provider-fields d-flex flex-column flex-md-row flex-wrap align-start ga-3 mt-3">
+                          <TextField
+                            value={providerDrafts()[provider.id]?.name ?? ''}
+                            onValueChange={(value) => updateProviderDraft(provider.id, { name: value })}
+                            label={t('admin.providers.name')}
+                            density="compact"
+                            hideDetails
+                            maxlength={100}
+                            class="fx-provider-name-field"
+                          />
                           <TextField
                             value={String(providerDrafts()[provider.id]?.priority ?? '')}
                             onValueChange={(value) => updateProviderDraft(provider.id, { priority: value })}

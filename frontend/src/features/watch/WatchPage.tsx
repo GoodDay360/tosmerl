@@ -9,7 +9,6 @@ import {
   findProgressForEpisode,
   hasProgressSlot,
   progressQuery,
-  providerDisplayName,
   sortEpisodes,
   titleRefFor,
 } from '@/lib/endpoints'
@@ -93,6 +92,16 @@ export default function WatchPage() {
   let resolveSeq = 0
 
   const allPlayableSources = createMemo(() => orderedPlayableSources(resolveData()?.sources ?? [], []))
+  const serverLabels = createMemo(() => {
+    const labels = new Map<string, string>()
+    allPlayableSources().forEach((source, index) => {
+      labels.set(source.provider_id, t('watch.serverLabel', { number: index + 1 }))
+    })
+    return labels
+  })
+  function serverLabel(providerId: string): string {
+    return serverLabels().get(providerId) ?? t('watch.serverLabel', { number: 1 })
+  }
   const playableSources = createMemo(() => orderedPlayableSources(resolveData()?.sources ?? [], failedProviderIds()))
   const failedSources = createMemo(() =>
     (resolveData()?.sources ?? []).filter((s) => failedProviderIds().includes(s.provider_id)),
@@ -222,7 +231,7 @@ export default function WatchPage() {
     if (!failedProviderIds().includes(providerId)) {
       setFailedProviderIds((current) => [...current, providerId])
     }
-    ui.notify(t('watch.providerFailed', { provider: providerDisplayName(providerId) }), 'info')
+    ui.notify(t('watch.providerFailed', { provider: serverLabel(providerId) }), 'info')
     destroyTracker()
     const next = pickNextSource(resolveData()?.sources ?? [], failedProviderIds())
     if (next) {
@@ -463,7 +472,7 @@ export default function WatchPage() {
                                 link
                                 onClick={() => void switchProvider(source)}
                               >
-                                {providerDisplayName(source.provider_id)}
+                                {serverLabel(source.provider_id)}
                               </Chip>
                             )}
                           </For>
@@ -476,7 +485,7 @@ export default function WatchPage() {
                                 link
                                 onClick={() => void switchProvider(source)}
                               >
-                                {providerDisplayName(source.provider_id)}
+                                {serverLabel(source.provider_id)}
                               </Chip>
                             )}
                           </For>
@@ -613,6 +622,7 @@ export default function WatchPage() {
                             {(_key) => (
                               <ProviderPlayer
                                 providerId={selectedProviderId()!}
+                                providerLabel={serverLabel(selectedProviderId()!)}
                                 source={activeSource()!}
                                 titleRef={titleRef()}
                                 type={type()}

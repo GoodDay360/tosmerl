@@ -46,6 +46,43 @@ function serviceWorkerPlugin(): Plugin {
   }
 }
 
+const STALE_SERVICE_WORKER_CLEANUP = `self.addEventListener('install', () => self.skipWaiting())
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    (async () => {
+      await self.clients.claim()
+      const keys = await caches.keys()
+      await Promise.all(keys.map((key) => caches.delete(key)))
+      await self.registration.unregister()
+      const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      for (const client of clients) {
+        if ('navigate' in client) await client.navigate(client.url).catch(() => {})
+      }
+    })(),
+  )
+})
+`
+
+function devStaleServiceWorkerCleanupPlugin(): Plugin {
+  return {
+    name: 'tosmerl-dev-stale-service-worker-cleanup',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const pathname = (req.url ?? '/').split('?')[0]
+        if (pathname !== '/dev-sw.js' && pathname !== '/sw.js') {
+          next()
+          return
+        }
+        res.statusCode = 200
+        res.setHeader('Content-Type', 'text/javascript; charset=utf-8')
+        res.setHeader('Cache-Control', 'no-store')
+        res.end(STALE_SERVICE_WORKER_CLEANUP)
+      })
+    },
+  }
+}
+
 export default defineConfig({
   plugins: [
     solid(),
@@ -57,6 +94,7 @@ export default defineConfig({
       { injectAsStyleTag: false, async: false },
     ),
     serviceWorkerPlugin(),
+    devStaleServiceWorkerCleanupPlugin(),
   ],
   resolve: {
     alias: {

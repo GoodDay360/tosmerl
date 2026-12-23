@@ -82,6 +82,7 @@ export function TextField(props: TextFieldProps) {
       id={local.id}
       class={[
         'fx-field',
+        local.label ? 'fx-field--labeled' : '',
         local.prependInnerIcon ? 'fx-field--prepend' : '',
         dense() ? 'fx-field--dense' : '',
         filled() ? 'fx-field--filled' : '',

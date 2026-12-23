@@ -1070,7 +1070,7 @@ async fn provider_routes_admin_provider_mappings_and_simkl_admin_routes() {
     assert_eq!(resolve_body["selected_provider_id"], "framextv");
     assert_eq!(
         resolve_body["sources"][0]["url"],
-        "https://framextv.app/embed/603"
+        "https://framextv.app/embed/603?type=movie&id=603"
     );
     assert_eq!(resolve_body["sources"][0]["is_trailer"], false);
 
@@ -1128,13 +1128,19 @@ async fn provider_routes_admin_provider_mappings_and_simkl_admin_routes() {
             "/api/admin/providers/youtube",
             Some(&admin_cookie),
             Some(&admin_csrf),
-            Some(json!({"enabled": true, "priority": 15, "rights_source": "Operator license"})),
+            Some(json!({
+                "name": "YouTube Official",
+                "enabled": true,
+                "priority": 15,
+                "rights_source": "Operator license"
+            })),
         ),
     )
     .await;
     assert_eq!(patch_youtube.status(), StatusCode::OK);
     let body = json_body(patch_youtube).await;
     assert_eq!(body["id"], "youtube");
+    assert_eq!(body["name"], "YouTube Official");
     assert_eq!(body["enabled"], true);
     assert_eq!(body["priority"], 15);
     assert_eq!(body["supports_admin_mappings"], true);
@@ -1154,6 +1160,23 @@ async fn provider_routes_admin_provider_mappings_and_simkl_admin_routes() {
     assert_eq!(
         json_body(bad_rights).await["error"]["code"],
         "VALIDATION_ERROR"
+    );
+
+    let bad_name = send(
+        &app,
+        request(
+            Method::PATCH,
+            "/api/admin/providers/youtube",
+            Some(&admin_cookie),
+            Some(&admin_csrf),
+            Some(json!({"name": "   "})),
+        ),
+    )
+    .await;
+    assert_eq!(bad_name.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        json_body(bad_name).await["error"]["details"]["field"],
+        "name"
     );
 
     let missing_provider = send(

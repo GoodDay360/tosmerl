@@ -404,6 +404,13 @@ a.fx-card:focus {
 .fx-field:has([data-expanded]) .fx-field-label {
   opacity: 0;
 }
+.fx-field--labeled:not(:focus-within):not(.fx-field--focused):not(.fx-field--filled) .fx-field-input::placeholder {
+  opacity: 0;
+}
+.fx-field--labeled:not(:focus-within):not(.fx-field--focused):not(.fx-field--filled):not(:has([data-expanded]))
+  .fx-select-value[data-placeholder-shown] {
+  opacity: 0;
+}
 .fx-field-input {
   flex: 1 1 auto;
   width: 100%;

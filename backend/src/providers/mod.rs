@@ -279,7 +279,7 @@ async fn load_provider_rows(pool: &PgPool) -> Result<Vec<ProviderRow>, sqlx::Err
 fn admin_provider_from_row(row: ProviderRow, meta: &ProviderMeta) -> AdminProvider {
     AdminProvider {
         id: meta.id.to_string(),
-        name: meta.name.to_string(),
+        name: row.name.clone(),
         enabled: row.enabled,
         priority: row.priority,
         supported_types: meta
@@ -707,13 +707,16 @@ fn build_frame_tv_url(
     tmdb_id: Option<&str>,
     anilist_id: Option<&str>,
 ) -> Option<String> {
+    // frameXTV's embed player reads id/type/season/episode from the query
+    // string. Its anime route ignores the path id and falls back to id=21
+    // (One Piece) when id is absent, so the anime URL must carry it.
     match target.media_type.as_str() {
         "movie" => {
             let tmdb = tmdb_id?.trim();
             if !is_numeric_external_id(tmdb) {
                 return None;
             }
-            Some(format!("{base}/embed/{tmdb}"))
+            Some(format!("{base}/embed/{tmdb}?type=movie&id={tmdb}"))
         }
         "tv" => {
             let tmdb = tmdb_id?.trim();
@@ -725,14 +728,23 @@ fn build_frame_tv_url(
             if !(0..=9999).contains(&season) || !(1..=99_999).contains(&episode) {
                 return None;
             }
-            Some(format!("{base}/embed/{tmdb}/{season}/{episode}"))
+            Some(format!(
+                "{base}/embed/{tmdb}/{season}/{episode}?type=tv&id={tmdb}&season={season}&episode={episode}"
+            ))
         }
         "anime" => {
             let anilist = anilist_id?.trim();
             if !is_numeric_external_id(anilist) {
                 return None;
             }
-            Some(format!("{base}/embed/anime/{anilist}"))
+            let mut url = format!("{base}/embed/anime/{anilist}?type=anime&id={anilist}");
+            if let (Some(season), Some(episode)) = (target.season, target.episode) {
+                if !(0..=9999).contains(&season) || !(1..=99_999).contains(&episode) {
+                    return None;
+                }
+                url.push_str(&format!("&season={season}&episode={episode}"));
+            }
+            Some(url)
         }
         _ => None,
     }
@@ -1155,7 +1167,13 @@ pub async fn resolve_providers(
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(ToString::to_string)
-            .unwrap_or_else(|| meta.name.to_string());
+            .unwrap_or_else(|| {
+                provider_rows
+                    .iter()
+                    .find(|row| row.id == mapping.provider_id)
+                    .map(|row| row.name.clone())
+                    .unwrap_or_else(|| meta.name.to_string())
+            });
         where_to_watch.push(WatchLink {
             name,
             url,

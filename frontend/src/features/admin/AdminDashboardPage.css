@@ -3,6 +3,10 @@
   max-width: 360px;
   flex: 1 1 220px;
 }
+.fx-provider-name-field {
+  flex: 1 1 220px;
+  min-width: 200px;
+}
 .fx-priority-field {
   max-width: 170px;
 }
@@ -94,6 +98,7 @@ code {
   .fx-provider-fields {
     align-items: stretch !important;
   }
+  .fx-provider-name-field,
   .fx-priority-field,
   .fx-base-url-field,
   .fx-rights-field {

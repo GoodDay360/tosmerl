@@ -228,7 +228,10 @@ async fn framextv_builds_movie_tv_and_anime_urls_from_stored_ids() {
     assert_eq!(movie_resp.sources.len(), 3);
     let source = &movie_resp.sources[0];
     assert_eq!(source.provider_id, "framextv");
-    assert_eq!(source.url, "https://framextv.app/embed/603");
+    assert_eq!(
+        source.url,
+        "https://framextv.app/embed/603?type=movie&id=603"
+    );
     assert_eq!(source.source_type, "direct");
     assert!(!source.is_trailer);
     assert!(source.capabilities.progress && source.capabilities.seek);
@@ -253,7 +256,7 @@ async fn framextv_builds_movie_tv_and_anime_urls_from_stored_ids() {
     .expect("tv resolve");
     assert_eq!(
         tv_resp.sources[0].url,
-        "https://framextv.app/embed/12345/2/3"
+        "https://framextv.app/embed/12345/2/3?type=tv&id=12345&season=2&episode=3"
     );
     assert_eq!(
         tv_resp.sources[1].url,
@@ -274,7 +277,7 @@ async fn framextv_builds_movie_tv_and_anime_urls_from_stored_ids() {
     assert_eq!(anime_resp.sources.len(), 1);
     assert_eq!(
         anime_resp.sources[0].url,
-        "https://framextv.app/embed/anime/1"
+        "https://framextv.app/embed/anime/1?type=anime&id=1&season=1&episode=1"
     );
     db.cleanup().await;
 }
@@ -648,7 +651,10 @@ async fn same_simkl_id_selects_title_row_by_media_type() {
     .await
     .expect("tv resolve");
     assert_eq!(tv.availability, "playable");
-    assert_eq!(tv.sources[0].url, "https://framextv.app/embed/222/1/2");
+    assert_eq!(
+        tv.sources[0].url,
+        "https://framextv.app/embed/222/1/2?type=tv&id=222&season=1&episode=2"
+    );
 
     let movie = providers::resolve_providers(
         &db.pool,
@@ -657,7 +663,10 @@ async fn same_simkl_id_selects_title_row_by_media_type() {
     )
     .await
     .expect("movie resolve");
-    assert_eq!(movie.sources[0].url, "https://framextv.app/embed/111");
+    assert_eq!(
+        movie.sources[0].url,
+        "https://framextv.app/embed/111?type=movie&id=111"
+    );
     db.cleanup().await;
 }
 

@@ -33,7 +33,7 @@ export default function RailSection(props: RailSectionProps) {
         </div>
 
         <Show when={props.items.length > 2}>
-          <div class="hidden md:flex ga-1">
+          <div class="d-flex flex-shrink-0 ga-1">
             <Button
               variant="tonal"
               size="small"

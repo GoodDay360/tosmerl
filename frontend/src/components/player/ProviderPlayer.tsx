@@ -10,6 +10,7 @@ import './ProviderPlayer.css'
 
 export interface ProviderPlayerProps {
   providerId: string
+  providerLabel?: string
   source: ResolveSource
   titleRef: string
   type: MediaType
@@ -53,7 +54,7 @@ export default function ProviderPlayer(props: ProviderPlayerProps) {
     if (!current) return null
     return validateSourceUrl(current, props.source)
   })
-  const providerLabel = createMemo(() => providerDisplayName(props.providerId))
+  const providerLabel = createMemo(() => props.providerLabel || providerDisplayName(props.providerId))
   const iframeTitle = createMemo(() => t('watch.providerIframeTitle', { provider: providerLabel() }))
   const isArchive = createMemo(() => props.providerId === 'internet_archive')
 

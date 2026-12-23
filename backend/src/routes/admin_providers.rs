@@ -39,6 +39,7 @@ pub fn router() -> Router<AppState> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ProviderPatchBody {
+    name: Option<String>,
     enabled: Option<bool>,
     priority: Option<i32>,
     base_url: Option<String>,
@@ -48,6 +49,7 @@ struct ProviderPatchBody {
 
 #[derive(FromRow)]
 struct ProviderDbRow {
+    name: String,
     enabled: bool,
     priority: i32,
     base_url: Option<String>,
@@ -126,6 +128,18 @@ fn source_type_disabled() -> ApiError {
         "PROVIDER_SOURCE_TYPE_DISABLED",
         "This source type is not supported yet",
     )
+}
+
+fn normalize_provider_name(raw: &str) -> ApiResult<String> {
+    let trimmed = raw.trim();
+    let len = trimmed.chars().count();
+    if !(1..=100).contains(&len) || trimmed.chars().any(char::is_control) {
+        return Err(validation_error(
+            "name",
+            "name must be 1..100 printable characters",
+        ));
+    }
+    Ok(trimmed.to_string())
 }
 
 fn normalize_rights_source(raw: &str) -> ApiResult<String> {
@@ -294,7 +308,8 @@ async fn update_provider(
 ) -> ApiResult<Json<AdminProvider>> {
     let context = admin.0;
     let body = parse_json(payload)?;
-    if body.enabled.is_none()
+    if body.name.is_none()
+        && body.enabled.is_none()
         && body.priority.is_none()
         && body.base_url.is_none()
         && body.rights_source.is_none()
@@ -313,6 +328,10 @@ async fn update_provider(
             return Err(validation_error("priority", "priority must be >= 0"));
         }
     }
+    let name_patch = match body.name.as_deref() {
+        Some(raw) => Some(normalize_provider_name(raw)?),
+        None => None,
+    };
     let rights_source_patch: Option<Option<String>> = match body.rights_source.as_deref() {
         Some(raw) if raw.trim().is_empty() => Some(None),
         Some(raw) => Some(Some(normalize_rights_source(raw)?)),
@@ -336,7 +355,7 @@ async fn update_provider(
     let mut tx = state.pool.begin().await.map_err(ApiError::internal)?;
     let existing = sqlx::query_as::<_, ProviderDbRow>(
         r#"
-        SELECT enabled, priority, base_url, rights_source, rights_url
+        SELECT name, enabled, priority, base_url, rights_source, rights_url
         FROM providers
         WHERE id = $1
         FOR UPDATE
@@ -348,6 +367,7 @@ async fn update_provider(
     .map_err(ApiError::internal)?
     .ok_or_else(provider_not_found)?;
 
+    let new_name = name_patch.unwrap_or_else(|| existing.name.clone());
     let new_enabled = body.enabled.unwrap_or(existing.enabled);
     let new_priority = body.priority.unwrap_or(existing.priority);
     let new_base_url = base_url_patch.unwrap_or_else(|| existing.base_url.clone());
@@ -369,12 +389,13 @@ async fn update_provider(
     let updated = sqlx::query_as::<_, ProviderDbRow>(
         r#"
         UPDATE providers
-        SET enabled = $2, priority = $3, rights_source = $4, rights_url = $5, base_url = $6
+        SET name = $2, enabled = $3, priority = $4, rights_source = $5, rights_url = $6, base_url = $7
         WHERE id = $1
-        RETURNING enabled, priority, base_url, rights_source, rights_url
+        RETURNING name, enabled, priority, base_url, rights_source, rights_url
         "#,
     )
     .bind(&provider_id)
+    .bind(&new_name)
     .bind(new_enabled)
     .bind(new_priority)
     .bind(&new_rights_source)
@@ -409,10 +430,11 @@ async fn update_provider(
         "admin.provider.update",
         Some("provider"),
         None,
-        Some(meta.name),
+        Some(updated.name.as_str()),
         Some(&provider_id),
         json!({
             "before": {
+                "name": existing.name,
                 "enabled": existing.enabled,
                 "priority": existing.priority,
                 "base_url": existing.base_url,
@@ -420,6 +442,7 @@ async fn update_provider(
                 "rights_url": existing.rights_url,
             },
             "after": {
+                "name": updated.name,
                 "enabled": updated.enabled,
                 "priority": updated.priority,
                 "base_url": updated.base_url,
@@ -434,7 +457,7 @@ async fn update_provider(
 
     Ok(Json(AdminProvider {
         id: meta.id.to_string(),
-        name: meta.name.to_string(),
+        name: updated.name.clone(),
         enabled: updated.enabled,
         priority: updated.priority,
         supported_types: meta

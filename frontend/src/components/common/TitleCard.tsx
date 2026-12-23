@@ -79,7 +79,7 @@ export default function TitleCard(props: TitleCardProps) {
           <Img
             src={props.title.poster_url!}
             alt={props.title.title}
-            class={`fx-poster-img${props.title.stale ? ' opacity-50' : ''}`}
+            class="fx-poster-img"
             cover
             loading="lazy"
           />
