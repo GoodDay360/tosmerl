@@ -88,6 +88,7 @@ export default function WatchPage() {
 
   let tracker: ProgressTracker | null = null
   let resolveSeq = 0
+  let episodeSeq = 0
   let audioSwitchTimer: ReturnType<typeof setTimeout> | null = null
   let playerPointerInside = false
   let audioSwitchFocused = false
@@ -442,24 +443,28 @@ export default function WatchPage() {
 
   async function loadEpisodeContext(): Promise<void> {
     const keptProvider = selectedProviderId()
+    const seq = ++episodeSeq
     destroyTracker()
     setError('')
-    setActiveSource(null)
     setFailedProviderIds([])
     setLatestPosition(0)
     setLatestDuration(0)
     setWatchedLocally(false)
     try {
       const progressResult = await findProgressForEpisode(titleRef(), type(), season(), episode())
+      if (seq !== episodeSeq) return
       setInitialProgress(progressResult)
       await loadResolve()
+      if (seq !== episodeSeq) return
       if (!error()) trySelectInitial(keptProvider)
     } catch (err) {
+      if (seq !== episodeSeq) return
       setError(translateError(t, err))
     }
   }
 
   async function load(): Promise<void> {
+    ++episodeSeq
     destroyTracker()
     playerPointerInside = false
     audioSwitchFocused = false
@@ -665,7 +670,7 @@ export default function WatchPage() {
                     onPointerDown={onPlayerPointerDown}
                   >
                     <Show
-                      when={!resolveLoading()}
+                      when={!resolveLoading() || activeSource()}
                       fallback={
                         <div class="fx-player-loading d-flex align-center justify-center">
                           <ProgressCircular indeterminate color="primary" />
