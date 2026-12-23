@@ -670,6 +670,7 @@ pub async fn sync_catalog(
                 rights_source = EXCLUDED.rights_source
             WHERE providers.enabled = false
               AND providers.rights_source IS NULL
+              AND providers.admin_disabled = false
             "#,
         )
         .bind(provider_id)

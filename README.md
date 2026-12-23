@@ -3,9 +3,9 @@
 
   <h1>TosMerl</h1>
 
-  <p><strong>Your self-hosted home for movies, TV shows and anime.</strong></p>
+  <p><strong>Self-hosted web app for movies, TV shows and anime.</strong></p>
 
-  <p>Browse a beautiful catalog powered by Simkl, track what you watch,<br />and stream through your favorite providers — all from your own server.</p>
+  <p>TosMerl loads catalog data from Simkl, stores favorites and watch progress in PostgreSQL,<br />and plays titles through embed providers configured on your server.</p>
 
   <p>
     <a href="https://tosmerl.pages.dev"><img src="https://img.shields.io/badge/Live_Demo-tosmerl.pages.dev-cba6f7?style=for-the-badge&labelColor=1e1e2e" alt="Live demo" /></a>
@@ -18,14 +18,15 @@
   <img src="docs/screenshots/home.png" alt="TosMerl home page" width="100%" />
 </p>
 
-## Features
+## Overview
 
-- **Movies, TV & anime** — trending shelves, curated catalogs, search, rich title pages, seasons, episodes, cast and ratings.
-- **Continue watching** — favorites, custom categories and watch progress stored in PostgreSQL.
-- **Flexible playback** — built-in provider embeds, admin-mapped sources and a personal library player, with a provider catalog that updates without rebuilding.
-- **Admin dashboard** — manage users, provider defaults, mappings, external ID types and API access from one place.
-- **Open API** — read and sync favorites, categories and progress from your own scripts and apps with scoped personal tokens.
-- **Self-hosted & private** — Rust backend, solid frontend, PostgreSQL, installable PWA; no video files stored and no posters proxied.
+TosMerl is a web application you host yourself. It reads catalog metadata from Simkl, keeps user data in PostgreSQL, and opens embed providers for playback. It does not host video files or proxy posters.
+
+- Movie, TV and anime catalogs with search, trending lists, title pages, seasons and episodes.
+- Favorites, custom categories and watch progress saved in PostgreSQL.
+- Admin dashboard for users, providers, provider defaults, mappings, external ID types and API access.
+- External API for reading and syncing favorites, categories and progress with personal tokens.
+- Docker image, native setup guides for Windows and Linux, and an installable PWA frontend.
 
 ## Screenshots
 
@@ -51,11 +52,11 @@ docker compose up -d --build
 docker compose logs tosmerl
 ```
 
-Open `http://localhost:8080`. Add `SIMKL_CLIENT_ID=<your-id>` in a local `.env` beside `docker-compose.yml` (or the environment) for catalog data, then sign in with the bootstrap admin login printed by the container and change the password. See [Docker details](docs/ARCHITECTURE.md#docker-all-in-one-stack).
+Open `http://localhost:8080`. Add `SIMKL_CLIENT_ID=<your-id>` to a local `.env` file next to `docker-compose.yml` or to the environment to load catalog data. The container prints the first admin login when it starts. Change that password after signing in. See [Docker setup](docs/ARCHITECTURE.md#docker-all-in-one-stack) for overrides and image details.
 
 ### Native development
 
-**Windows (PowerShell 7)**
+Windows with PowerShell 7:
 
 ```powershell
 pwsh -File .\scripts\setup-env.ps1
@@ -66,7 +67,7 @@ cd ..
 pwsh -File .\scripts\dev.ps1
 ```
 
-**Linux**
+Linux:
 
 ```bash
 bash scripts/setup-env.sh
@@ -75,18 +76,16 @@ bash scripts/setup-env.sh
 bash scripts/dev.sh
 ```
 
-The backend starts on `http://127.0.0.1:8080` and Vite on `http://localhost:5173`.
+The backend listens on `http://127.0.0.1:8080` and Vite runs on `http://localhost:5173`.
 
 ## Documentation
 
-| | |
-|---|---|
-| **Setup** | [Windows](docs/SETUP-WINDOWS.md) · [Linux](docs/SETUP-LINUX.md) |
-| **Configuration** | [Environment reference](docs/ENVIRONMENT.md) |
-| **API** | [API guide](docs/API.md) · [OpenAPI 3.1](docs/openapi.yaml) |
-| **Under the hood** | [Architecture, providers & deployment](docs/ARCHITECTURE.md) |
-| **Project** | [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Live demo](https://tosmerl.pages.dev) |
+- [Windows setup](docs/SETUP-WINDOWS.md) and [Linux setup](docs/SETUP-LINUX.md)
+- [Environment reference](docs/ENVIRONMENT.md)
+- [API guide](docs/API.md) and [OpenAPI 3.1 specification](docs/openapi.yaml)
+- [Architecture, providers and deployment](docs/ARCHITECTURE.md)
+- [Contributing](CONTRIBUTING.md), [security policy](SECURITY.md) and [live demo](https://tosmerl.pages.dev)
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).

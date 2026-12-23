@@ -718,7 +718,13 @@ async fn update_provider(
     let updated = sqlx::query_as::<_, ProviderDbRow>(
         r#"
         UPDATE providers
-        SET name = $2, enabled = $3, priority = $4, rights_source = $5, rights_url = $6, base_url = $7
+        SET name = $2,
+            enabled = $3,
+            priority = $4,
+            rights_source = $5,
+            rights_url = $6,
+            base_url = $7,
+            admin_disabled = CASE WHEN $8 THEN $3 = false ELSE admin_disabled END
         WHERE id = $1
         RETURNING name, enabled, priority, base_url, rights_source, rights_url
         "#,
@@ -730,6 +736,7 @@ async fn update_provider(
     .bind(&new_rights_source)
     .bind(&new_rights_url)
     .bind(&new_base_url)
+    .bind(body.enabled.is_some())
     .fetch_one(&mut *tx)
     .await
     .map_err(|error| {
