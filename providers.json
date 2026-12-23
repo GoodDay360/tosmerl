@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "providers": {
     "framextv": {
       "title": "frameXTV",
@@ -27,7 +27,7 @@
         "anime": "mal"
       },
       "url_schema": {
-        "anime": "https://anisrc.ru/embed/anime/{id}/{episode}-{audio}?startAt={start_at}"
+        "anime": "https://anisrc.ru/embed/anime/mal{id}/{episode}-{audio}?startAt={start_at}"
       },
       "capabilities": {
         "progress": true,
