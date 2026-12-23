@@ -646,10 +646,7 @@ export default function WatchPage() {
                               </div>
                             }
                           >
-                            <Show
-                              keyed
-                              when={`${activeSource()!.provider_id}-${activeSource()!.url}-${resumePosition()}`}
-                            >
+                            <Show keyed when={`${activeSource()!.provider_id}-${activeSource()!.url}`}>
                               {(_key) => (
                                 <DirectVideoPlayer
                                   src={directUrl()!}
@@ -664,7 +661,7 @@ export default function WatchPage() {
                           </Show>
                         </Match>
                         <Match when={activeSource() && selectedProviderId()}>
-                          <Show keyed when={`${selectedProviderId()}-${activeSource()!.url}-${resumePosition()}`}>
+                          <Show keyed when={`${selectedProviderId()}-${activeSource()!.url}`}>
                             {(_key) => (
                               <ProviderPlayer
                                 providerId={selectedProviderId()!}
