@@ -67,6 +67,36 @@ describe('TitleDetailPage provider resolution and stale state', () => {
     view.unmount()
   })
 
+  it('shows the stale-data note only once when both detail and episodes are stale', async () => {
+    mockedGet.mockImplementation(async (path: string) => {
+      if (path === '/titles/tv/4242') {
+        return { ...detail(), type: 'tv', title_ref: 'simkl:4242', simkl_id: '4242', stale: true }
+      }
+      if (path === '/titles/tv/4242/episodes') {
+        return { items: [{ season: 1, episode: 1, title: 'Pilot' }], stale: true }
+      }
+      if (path === '/progress') return { items: [], page: 1, limit: 100, has_more: false }
+      if (path === '/providers/resolve') {
+        return {
+          title_ref: 'simkl:4242',
+          type: 'tv',
+          availability: 'unavailable',
+          selected_provider_id: null,
+          sources: [],
+          where_to_watch: [],
+        }
+      }
+      return { items: [] }
+    })
+    const context = createUiContext('mocha', 'en')
+    const view = mountWithApp(() => createComponent(TitleDetailPage, {}), context, { path: '/title/tv/4242' })
+    await flushPromises()
+    await flushPromises()
+    const occurrences = view.container.textContent!.split(en.common.staleData).length - 1
+    expect(occurrences).toBe(1)
+    view.unmount()
+  })
+
   it('does not render an available-on provider tray and the primary CTA opens watch', async () => {
     mockedGet.mockImplementation(async (path: string) => {
       if (path === '/titles/movie/53992') return { ...detail(), stale: false }

@@ -54,6 +54,7 @@ export default function TitleDetailPage() {
   const [loading, setLoading] = createSignal(true)
   const [error, setError] = createSignal('')
   const [episodesStale, setEpisodesStale] = createSignal(false)
+  const stale = createMemo(() => Boolean(detail()?.stale) || episodesStale())
 
   const [selectedSeason, setSelectedSeason] = createSignal<number>(1)
   const [selectedEpisode, setSelectedEpisode] = createSignal<number>(1)
@@ -524,7 +525,7 @@ export default function TitleDetailPage() {
                   </div>
                 </section>
 
-                <Show when={d.stale}>
+                <Show when={stale()}>
                   <div class="fx-wrap pt-4">
                     <Alert type="info" variant="tonal" density="compact">
                       {t('common.staleData')}
@@ -557,11 +558,6 @@ export default function TitleDetailPage() {
                           class="fx-season-select"
                         />
                       </div>
-                      <Show when={episodesStale()}>
-                        <Alert type="info" variant="tonal" density="compact" class="mb-3">
-                          {t('common.staleData')}
-                        </Alert>
-                      </Show>
                       <Show
                         when={seasonEpisodes().length > 0}
                         fallback={<StatePanel kind="empty" body={t('title.noEpisodes')} />}
