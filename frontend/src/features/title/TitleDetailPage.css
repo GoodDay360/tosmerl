@@ -247,3 +247,9 @@ html[lang='km'] .fx-detail-overview {
     width: 80px;
   }
 }
+
+.fx-episode-play .fx-icon,
+.fx-episode-play .fx-icon path {
+  fill: currentColor !important;
+  stroke: none !important;
+}

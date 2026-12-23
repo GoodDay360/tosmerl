@@ -571,6 +571,7 @@ export default function TitleDetailPage() {
                                     ? ' fx-episode-selected'
                                     : ''
                                 }`}
+                                ripple
                                 onClick={() => watchEpisode(episode)}
                               >
                                 <div class="fx-episode-row-inner d-flex align-center ga-3">

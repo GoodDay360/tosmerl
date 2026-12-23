@@ -7,6 +7,7 @@ export interface CardProps extends Omit<JSX.HTMLAttributes<HTMLElement>, 'childr
   target?: string
   rel?: string
   rounded?: string
+  ripple?: boolean
   disableRipple?: boolean
   class?: string
   children?: JSX.Element
@@ -19,6 +20,7 @@ export function Card(props: CardProps) {
     'target',
     'rel',
     'rounded',
+    'ripple',
     'disableRipple',
     'class',
     'children',
@@ -27,7 +29,7 @@ export function Card(props: CardProps) {
     [
       'fx-card',
       local.rounded ? `rounded-${local.rounded}` : '',
-      !local.disableRipple ? 'fx-ripple' : '',
+      local.ripple && !local.disableRipple ? 'fx-ripple' : '',
       local.class ?? '',
     ]
       .filter(Boolean)

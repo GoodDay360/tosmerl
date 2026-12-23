@@ -61,6 +61,7 @@ export default function TitleCard(props: TitleCardProps) {
     <Card
       to={`/title/${props.title.type}/${props.title.simkl_id}`}
       class={cardClass()}
+      ripple
       style={{
         ...(typeof props.style === 'object' && props.style ? props.style : {}),
         'animation-delay': `${props.aosDelay ?? 0}ms`,

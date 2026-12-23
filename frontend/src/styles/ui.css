@@ -805,8 +805,7 @@ a.fx-card:focus {
 .fx-list-item:hover {
   background: rgba(var(--v-theme-text), 0.06);
 }
-.fx-list-item--active,
-.fx-list-item[aria-current='page'] {
+.fx-list-item--active {
   color: rgb(var(--v-theme-primary));
   background: rgba(var(--v-theme-primary), 0.12);
 }

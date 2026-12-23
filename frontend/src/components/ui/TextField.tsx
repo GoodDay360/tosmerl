@@ -91,9 +91,11 @@ export function TextField(props: TextFieldProps) {
     >
       <div class="fx-field-control">
         <fieldset class="fx-field-outline" aria-hidden="true">
-          <legend>
-            <span>{local.label}</span>
-          </legend>
+          <Show when={local.label}>
+            <legend>
+              <span>{local.label}</span>
+            </legend>
+          </Show>
         </fieldset>
         <Show when={local.label}>
           <span class="fx-field-label">{local.label}</span>

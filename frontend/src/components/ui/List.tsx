@@ -1,5 +1,5 @@
 import { Show, splitProps, type JSX, type ParentProps } from 'solid-js'
-import { A } from '@solidjs/router'
+import { useNavigate } from '@solidjs/router'
 import { Icon } from './Icon'
 
 export function List(props: ParentProps<{ class?: string; density?: string }>) {
@@ -31,6 +31,7 @@ export interface ListItemProps {
 }
 
 export function ListItem(props: ListItemProps) {
+  const navigate = useNavigate()
   const [local] = splitProps(props, [
     'to',
     'href',
@@ -97,15 +98,29 @@ export function ListItem(props: ListItemProps) {
         </Show>
       }
     >
-      <A
+      <a
         href={local.to!}
         class={cls()}
-        activeClass=""
-        inactiveClass=""
-        onClick={local.onClick as JSX.EventHandlerUnion<HTMLAnchorElement, MouseEvent>}
+        aria-current={local.active ? 'page' : undefined}
+        onClick={(event) => {
+          if (
+            event.defaultPrevented ||
+            event.button !== 0 ||
+            event.metaKey ||
+            event.ctrlKey ||
+            event.shiftKey ||
+            event.altKey
+          ) {
+            return
+          }
+          event.preventDefault()
+          navigate(local.to!)
+          const handler = local.onClick as unknown as ((ev: MouseEvent) => void) | undefined
+          handler?.(event)
+        }}
       >
         {content()}
-      </A>
+      </a>
     </Show>
   )
 }
