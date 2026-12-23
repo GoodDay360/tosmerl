@@ -1,6 +1,6 @@
-import { For, Show, Switch, Match, createMemo, createSignal, onCleanup, onMount } from 'solid-js'
+import { For, Show, Switch, Match, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js'
 import { useLocation, useNavigate, useParams } from '@solidjs/router'
-import { mdiArrowLeft, mdiCheckCircle, mdiChevronRight, mdiFilmstrip, mdiPlay, mdiWeatherNight } from '@mdi/js'
+import { mdiArrowLeft, mdiCheckCircle, mdiChevronLeft, mdiChevronRight, mdiFilmstrip } from '@mdi/js'
 import { useTypedI18n } from '@/i18n'
 import { api, apiFetch } from '@/lib/http'
 import { translateError } from '@/lib/errors'
@@ -19,7 +19,7 @@ import { useUiStore } from '@/stores/ui'
 import StatePanel from '@/components/common/StatePanel'
 import ProviderPlayer from '@/components/player/ProviderPlayer'
 import DirectVideoPlayer from '@/components/player/DirectVideoPlayer'
-import { Alert, Button, Card, Chip, Icon, Img, List, ListItem, ProgressCircular } from '@/components/ui'
+import { Alert, Button, Card, Chip, Icon, List, ListItem, ProgressCircular } from '@/components/ui'
 import type {
   Capabilities,
   Episode,
@@ -98,11 +98,18 @@ export default function WatchPage() {
     (resolveData()?.sources ?? []).filter((s) => failedProviderIds().includes(s.provider_id)),
   )
   const whereLinks = createMemo(() => resolveData()?.where_to_watch ?? [])
+  const sortedEpisodes = createMemo(() => sortEpisodes(episodes()))
+  const currentEpisodeIndex = createMemo(() => {
+    if (!isSeries() || !episodes().length || season() === null || episode() === null) return -1
+    return sortedEpisodes().findIndex((ep) => ep.season === season() && ep.episode === episode())
+  })
+  const previousEpisode = createMemo<Episode | null>(() => {
+    const idx = currentEpisodeIndex()
+    return idx > 0 ? (sortedEpisodes()[idx - 1] ?? null) : null
+  })
   const nextEpisode = createMemo<Episode | null>(() => {
-    if (!isSeries() || !episodes().length || season() === null || episode() === null) return null
-    const sorted = sortEpisodes(episodes())
-    const idx = sorted.findIndex((ep) => ep.season === season() && ep.episode === episode())
-    return idx >= 0 ? (sorted[idx + 1] ?? null) : null
+    const idx = currentEpisodeIndex()
+    return idx >= 0 ? (sortedEpisodes()[idx + 1] ?? null) : null
   })
   const sourceLabel = createMemo(() => {
     if (!isSeries()) return t('watch.movieLabel')
@@ -327,6 +334,7 @@ export default function WatchPage() {
   }
 
   async function load(): Promise<void> {
+    destroyTracker()
     setLoading(true)
     setError('')
     setDetail(null)
@@ -365,15 +373,18 @@ export default function WatchPage() {
     }
   }
 
-  function nextEpisodeRoute(): string | null {
-    const next = nextEpisode()
-    if (!next) return null
-    return `/watch/${type()}/${simklId()}?season=${next.season}&episode=${next.episode}`
+  function episodeRoute(target: Episode): string {
+    return `/watch/${type()}/${simklId()}?season=${target.season}&episode=${target.episode}`
+  }
+
+  function goPreviousEpisode(): void {
+    const previous = previousEpisode()
+    if (previous) navigate(episodeRoute(previous))
   }
 
   function goNextEpisode(): void {
-    const target = nextEpisodeRoute()
-    if (target) navigate(target)
+    const next = nextEpisode()
+    if (next) navigate(episodeRoute(next))
   }
 
   function goBackToTitle(): void {
@@ -383,6 +394,15 @@ export default function WatchPage() {
   onMount(() => {
     void load()
   })
+  createEffect(
+    on(
+      () => [type(), simklId(), season(), episode(), restartRequested()] as const,
+      () => {
+        void load()
+      },
+      { defer: true },
+    ),
+  )
   onCleanup(() => {
     destroyTracker()
   })
@@ -473,18 +493,6 @@ export default function WatchPage() {
                               onClick={() => void markWatched()}
                             >
                               {t('watch.markAsWatched')}
-                            </Button>
-                          </Show>
-                          <Show when={nextEpisode()}>
-                            <Button
-                              color="primary"
-                              variant="tonal"
-                              size="small"
-                              rounded="pill"
-                              appendIcon={mdiChevronRight}
-                              onClick={goNextEpisode}
-                            >
-                              {t('watch.nextEpisode')}
                             </Button>
                           </Show>
                         </div>
@@ -624,6 +632,35 @@ export default function WatchPage() {
                       </Switch>
                     </Show>
                   </Card>
+
+                  <Show when={isSeries() && (previousEpisode() || nextEpisode())}>
+                    <div class="fx-episode-nav d-flex align-center ga-3 mt-3">
+                      <Show when={previousEpisode()}>
+                        <Button
+                          variant="tonal"
+                          size="small"
+                          rounded="pill"
+                          prependIcon={mdiChevronLeft}
+                          onClick={goPreviousEpisode}
+                        >
+                          {t('watch.previousEpisode')}
+                        </Button>
+                      </Show>
+                      <div class="flex-grow-1" />
+                      <Show when={nextEpisode()}>
+                        <Button
+                          color="primary"
+                          variant="tonal"
+                          size="small"
+                          rounded="pill"
+                          appendIcon={mdiChevronRight}
+                          onClick={goNextEpisode}
+                        >
+                          {t('watch.nextEpisode')}
+                        </Button>
+                      </Show>
+                    </div>
+                  </Show>
                 </div>
 
                 <Show when={isSeries()}>
@@ -657,34 +694,6 @@ export default function WatchPage() {
                   </aside>
                 </Show>
               </div>
-
-              <Show when={nextEpisode()}>
-                <div class="mt-4">
-                  <Card class="fx-next-card fx-glass rounded-xl pa-4 d-flex flex-wrap align-center justify-space-between ga-3">
-                    <div class="d-flex align-center ga-3 min-w-0">
-                      <div class="fx-next-thumb rounded-lg overflow-hidden flex-shrink-0">
-                        <Show
-                          when={nextEpisode()!.still_url}
-                          fallback={
-                            <div class="d-flex align-center justify-center h-full">
-                              <Icon icon={mdiWeatherNight} size={22} class="text-medium-emphasis" />
-                            </div>
-                          }
-                        >
-                          <Img src={nextEpisode()!.still_url!} alt={nextEpisode()!.title} cover />
-                        </Show>
-                      </div>
-                      <div class="min-w-0">
-                        <div class="text-caption text-medium-emphasis">{t('watch.nextEpisode')}</div>
-                        <div class="font-weight-bold text-truncate">{nextEpisode()!.title}</div>
-                      </div>
-                    </div>
-                    <Button color="primary" rounded="pill" prependIcon={mdiPlay} onClick={goNextEpisode}>
-                      {t('watch.nextEpisode')}
-                    </Button>
-                  </Card>
-                </div>
-              </Show>
             </div>
           </Show>
         </Show>

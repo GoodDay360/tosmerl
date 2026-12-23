@@ -23,11 +23,6 @@
 .fx-watch-episodes {
   max-height: 520px;
 }
-.fx-next-thumb {
-  width: 96px;
-  aspect-ratio: 16 / 9;
-  background: rgb(var(--v-theme-surface0));
-}
 .fx-watch-title {
   max-width: 70vw;
 }
@@ -35,8 +30,8 @@
   .fx-watch-episodes {
     max-height: 420px;
   }
-  .fx-next-card > .fx-btn {
-    width: 100%;
+  .fx-episode-nav .fx-btn {
+    flex: 1 1 0;
   }
   .fx-watch-title {
     max-width: 100%;

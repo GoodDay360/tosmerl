@@ -237,6 +237,7 @@
     "noProgressHint": "This provider does not report playback position. You can mark the episode as watched.",
     "resumeUnsupported": "This provider does not support resuming. Playback starts from the beginning.",
     "resumingAt": "Resuming at {time}",
+    "previousEpisode": "Previous episode",
     "nextEpisode": "Next episode",
     "noNextEpisode": "No next episode",
     "episodeList": "Episodes",
