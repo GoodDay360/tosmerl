@@ -11,10 +11,15 @@ use std::{
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
-use serde_json::{Map, Value};
-use sqlx::{FromRow, PgPool, Postgres, Transaction};
+use serde_json::{json, Map, Value};
+use sqlx::{FromRow, PgConnection, PgPool, Postgres, Transaction};
+use tokio::task::JoinHandle;
 
-use crate::{providers::ProviderCapabilities, time::format_timestamp};
+use crate::{
+    audit::{self, AuditEntry},
+    providers::ProviderCapabilities,
+    time::format_timestamp,
+};
 
 pub const DEFAULT_PROVIDER_DATA_URL: &str =
     "https://raw.githubusercontent.com/GoodDay360/tosmerl/main/providers.json";
@@ -26,6 +31,10 @@ const MAX_CATALOG_BYTES: usize = 512 * 1024;
 const MAX_PROVIDERS: usize = 100;
 const ID_PATTERN_LEN: usize = 64;
 const MEDIA_TYPES: &[&str] = &["movie", "tv", "anime"];
+
+pub const AUTO_SYNC_SETTING_KEY: &str = "provider_catalog.auto_sync";
+/// Default interval between automatic catalog update checks (15 minutes).
+pub const AUTO_SYNC_INTERVAL: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Debug, Clone)]
 pub struct CatalogProvider {
@@ -59,6 +68,8 @@ pub struct ProviderCatalogStatus {
     pub update_available: bool,
     pub source_url: Option<String>,
     pub error: Option<String>,
+    pub auto_sync: bool,
+    pub auto_sync_interval_seconds: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -611,18 +622,40 @@ fn catalog_provider_rights_source(provider: &CatalogProvider) -> String {
     }
 }
 
+/// Whether the backend checks for and installs catalog updates on its own.
+/// Defaults to enabled until an admin turns the setting off.
+pub async fn load_auto_sync_enabled(pool: &PgPool) -> Result<bool, sqlx::Error> {
+    let value: Option<Value> = sqlx::query_scalar("SELECT value FROM app_settings WHERE key = $1")
+        .bind(AUTO_SYNC_SETTING_KEY)
+        .fetch_optional(pool)
+        .await?;
+    Ok(match value {
+        Some(Value::Bool(enabled)) => enabled,
+        _ => true,
+    })
+}
+
+pub async fn save_auto_sync_enabled(
+    conn: &mut PgConnection,
+    enabled: bool,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        r#"
+        INSERT INTO app_settings (key, value, updated_at)
+        VALUES ($1, $2, now())
+        ON CONFLICT (key) DO UPDATE
+        SET value = EXCLUDED.value,
+            updated_at = now()
+        "#,
+    )
+    .bind(AUTO_SYNC_SETTING_KEY)
+    .bind(Value::Bool(enabled))
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 /// Fetch the remote catalog and merge it into the installed catalog.
-///
-/// Merge rules:
-/// - Existing `providers` rows are never modified, so admin edits to name,
-///   enabled state, priority, base URL and rights fields survive every sync.
-/// - Missing catalog providers are inserted enabled with the catalog title,
-///   priority and a derived rights source; older catalog rows that are still
-///   disabled without a rights source are enabled automatically too.
-/// - Providers explicitly deleted from the dashboard are skipped using their
-///   tombstone instead of being silently re-created.
-/// - Admin ID type overrides are cleared so the synced catalog's ID type
-///   configuration takes effect again.
 pub async fn sync_catalog(
     pool: &PgPool,
     data_url: Option<&str>,
@@ -634,7 +667,34 @@ pub async fn sync_catalog(
     let document = fetch_remote_catalog(data_url, true)
         .await
         .map_err(SyncCatalogError::Fetch)?;
-    let mut tx = pool.begin().await.map_err(SyncCatalogError::Database)?;
+    let status = apply_catalog(pool, data_url, &document)
+        .await
+        .map_err(SyncCatalogError::Database)?;
+    Ok((document, status))
+}
+
+/// Install an already fetched catalog document.
+///
+/// Merge rules:
+/// - Existing `providers` rows are never modified, so admin edits to name,
+///   enabled state, priority, base URL and rights fields survive every sync.
+/// - Missing catalog providers are inserted enabled with the catalog title,
+///   priority and a derived rights source; older catalog rows that are still
+///   disabled without a rights source are enabled automatically too.
+/// - Providers explicitly deleted from the dashboard are skipped using their
+///   tombstone instead of being silently re-created.
+/// - Admin ID type overrides are cleared so the synced catalog's ID type
+///   configuration takes effect again.
+pub async fn apply_catalog(
+    pool: &PgPool,
+    data_url: &str,
+    document: &CatalogDocument,
+) -> Result<ProviderCatalogStatus, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    // Serialize concurrent syncs (manual click and auto sync worker).
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('provider_catalog_sync'))")
+        .execute(&mut *tx)
+        .await?;
     sqlx::query(
         r#"
         INSERT INTO provider_catalog (id, version, providers, source_url, synced_at)
@@ -650,14 +710,10 @@ pub async fn sync_catalog(
     .bind(&document.raw_providers)
     .bind(data_url)
     .execute(&mut *tx)
-    .await
-    .map_err(SyncCatalogError::Database)?;
+    .await?;
 
     for (provider_id, provider) in &document.providers {
-        if record_tombstone_skip(&mut tx, provider_id)
-            .await
-            .map_err(SyncCatalogError::Database)?
-        {
+        if record_tombstone_skip(&mut tx, provider_id).await? {
             continue;
         }
         let rights_source = catalog_provider_rights_source(provider);
@@ -678,17 +734,121 @@ pub async fn sync_catalog(
         .bind(provider.priority)
         .bind(&rights_source)
         .execute(&mut *tx)
-        .await
-        .map_err(SyncCatalogError::Database)?;
+        .await?;
     }
     sqlx::query("DELETE FROM provider_id_type_overrides")
         .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+
+    Ok(catalog_status(pool, Some(data_url), false).await)
+}
+
+/// Fetch the remote catalog and install it when its version differs from the
+/// installed catalog. Returns the installed version when a sync happened.
+pub async fn auto_sync_once(
+    pool: &PgPool,
+    data_url: Option<&str>,
+) -> Result<Option<String>, SyncCatalogError> {
+    let Some(data_url) = data_url.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    if !load_auto_sync_enabled(pool)
+        .await
+        .map_err(SyncCatalogError::Database)?
+    {
+        return Ok(None);
+    }
+    let installed = load_installed_catalog(pool)
         .await
         .map_err(SyncCatalogError::Database)?;
-    tx.commit().await.map_err(SyncCatalogError::Database)?;
+    let previous_version = installed
+        .as_ref()
+        .map(|catalog| catalog.document.version.clone());
+    let document = fetch_remote_catalog(data_url, true)
+        .await
+        .map_err(SyncCatalogError::Fetch)?;
+    if previous_version.as_deref() == Some(document.version.as_str()) {
+        return Ok(None);
+    }
+    let status = apply_catalog(pool, data_url, &document)
+        .await
+        .map_err(SyncCatalogError::Database)?;
+    if let Err(error) = record_auto_sync_audit(
+        pool,
+        &document,
+        previous_version.as_deref(),
+        status.installed_version.as_deref(),
+    )
+    .await
+    {
+        tracing::warn!(error = %error, "could not record provider catalog auto sync audit");
+    }
+    Ok(status.installed_version.or(Some(document.version)))
+}
 
-    let status = catalog_status(pool, Some(data_url), false).await;
-    Ok((document, status))
+async fn record_auto_sync_audit(
+    pool: &PgPool,
+    document: &CatalogDocument,
+    previous_version: Option<&str>,
+    installed_version: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    let mut conn = pool.acquire().await?;
+    audit::insert(
+        &mut conn,
+        AuditEntry {
+            actor_type: "system",
+            actor_user_id: None,
+            actor_label: "server",
+            action: "system.provider_catalog.auto_sync",
+            target_type: Some("provider_catalog"),
+            target_user_id: None,
+            target_label: Some("providers.json"),
+            target_id: installed_version,
+            metadata: json!({
+                "previous_version": previous_version,
+                "remote_version": document.version,
+                "installed_version": installed_version,
+                "provider_count": document.providers.len(),
+            }),
+            ip: None,
+        },
+    )
+    .await
+}
+
+/// Spawn the periodic provider catalog auto sync worker with the default
+/// interval. The caller owns the handle and must abort it during shutdown.
+pub fn spawn_auto_sync_worker(pool: PgPool, data_url: Option<String>) -> JoinHandle<()> {
+    spawn_auto_sync_worker_with_interval(pool, data_url, AUTO_SYNC_INTERVAL)
+}
+
+/// Same worker with a caller-supplied interval (used by tests). The first tick
+/// runs after one interval, then repeats; failures are logged and retried on
+/// the next tick.
+pub fn spawn_auto_sync_worker_with_interval(
+    pool: PgPool,
+    data_url: Option<String>,
+    interval: Duration,
+) -> JoinHandle<()> {
+    let interval = interval.max(Duration::from_millis(1));
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(interval);
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        ticker.tick().await;
+        loop {
+            ticker.tick().await;
+            match auto_sync_once(&pool, data_url.as_deref()).await {
+                Ok(Some(version)) => {
+                    tracing::info!(version = %version, "auto-synced provider catalog");
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::warn!(error = %error, "provider catalog auto sync failed");
+                }
+            }
+        }
+    })
 }
 
 pub async fn catalog_status(
@@ -718,6 +878,14 @@ pub async fn catalog_status(
     let installed_at = installed
         .as_ref()
         .map(|value| format_timestamp(value.synced_at));
+    let auto_sync = match load_auto_sync_enabled(pool).await {
+        Ok(enabled) => enabled,
+        Err(error) => {
+            tracing::warn!(error = %error, "could not load provider catalog auto sync setting");
+            true
+        }
+    };
+    let auto_sync_interval_seconds = AUTO_SYNC_INTERVAL.as_secs();
     match source_url.as_deref() {
         Some(url) => match fetch_remote_catalog(url, refresh).await {
             Ok(document) => {
@@ -730,6 +898,8 @@ pub async fn catalog_status(
                     update_available,
                     source_url,
                     error: None,
+                    auto_sync,
+                    auto_sync_interval_seconds,
                 }
             }
             Err(error) => ProviderCatalogStatus {
@@ -739,6 +909,8 @@ pub async fn catalog_status(
                 update_available: false,
                 source_url,
                 error: Some(error),
+                auto_sync,
+                auto_sync_interval_seconds,
             },
         },
         None => ProviderCatalogStatus {
@@ -748,6 +920,8 @@ pub async fn catalog_status(
             update_available: false,
             source_url: None,
             error: None,
+            auto_sync,
+            auto_sync_interval_seconds,
         },
     }
 }

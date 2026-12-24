@@ -112,6 +112,7 @@ export default function AdminDashboardPage() {
   const [defaultsSaving, setDefaultsSaving] = createSignal(false)
   const [catalogStatus, setCatalogStatus] = createSignal<AdminCatalogStatus | null>(null)
   const [catalogSyncing, setCatalogSyncing] = createSignal(false)
+  const [catalogSettingsSaving, setCatalogSettingsSaving] = createSignal(false)
 
   const [mappingsLoading, setMappingsLoading] = createSignal(false)
   const [mappingsError, setMappingsError] = createSignal('')
@@ -288,6 +289,19 @@ export default function AdminDashboardPage() {
       },
       t('admin.providers.catalogSyncWarningTitle'),
     )
+  }
+
+  async function toggleCatalogAutoSync(enabled: boolean): Promise<void> {
+    setCatalogSettingsSaving(true)
+    try {
+      const response = await api.patch<AdminProvidersResponse>('/admin/providers/catalog', { auto_sync: enabled })
+      if (response.catalog) setCatalogStatus(response.catalog)
+      ui.notify(t('admin.providers.catalogAutoSyncSaved'), 'success')
+    } catch (err) {
+      ui.notify(translateError(t, err), 'error')
+    } finally {
+      setCatalogSettingsSaving(false)
+    }
   }
 
   async function loadMappings(): Promise<void> {
@@ -995,6 +1009,21 @@ export default function AdminDashboardPage() {
                               {t('admin.providers.catalogSource')}: {status().source_url}
                             </p>
                           </Show>
+                          <div class="d-flex flex-wrap align-center ga-3 mt-1">
+                            <Switch
+                              checked={status().auto_sync}
+                              disabled={catalogSettingsSaving()}
+                              onChange={(checked) => void toggleCatalogAutoSync(checked)}
+                              label={t('admin.providers.catalogAutoSync')}
+                            />
+                            <span class="text-caption text-medium-emphasis">
+                              {t('admin.providers.catalogAutoSyncHint', {
+                                minutes: String(
+                                  Math.round((status().auto_sync_interval_seconds ?? 900) / 60),
+                                ),
+                              })}
+                            </span>
+                          </div>
                         </div>
                         <Show when={status().update_available}>
                           <Button

@@ -225,6 +225,8 @@ export interface AdminCatalogStatus {
   update_available: boolean
   source_url: string | null
   error: string | null
+  auto_sync: boolean
+  auto_sync_interval_seconds?: number
 }
 
 export interface ResolveSource {

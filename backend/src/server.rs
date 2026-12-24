@@ -109,6 +109,14 @@ pub async fn serve(mode: ServerMode) -> Result<(), ServerError> {
         .map_err(ServerError::Bind)?;
     let actual_addr = listener.local_addr().map_err(ServerError::Bind)?;
     let cleanup_handle = crate::extapi::idempotency::spawn_cleanup_worker(state.pool.clone());
+    let auto_sync_handle = if state.config.mode.is_full() {
+        Some(crate::provider_catalog::spawn_auto_sync_worker(
+            state.pool.clone(),
+            state.config.provider_data_url.clone(),
+        ))
+    } else {
+        None
+    };
 
     let public_api = if state.config.public_api_enabled {
         "enabled"
@@ -157,6 +165,10 @@ pub async fn serve(mode: ServerMode) -> Result<(), ServerError> {
 
     cleanup_handle.abort();
     let _ = cleanup_handle.await;
+    if let Some(handle) = auto_sync_handle {
+        handle.abort();
+        let _ = handle.await;
+    }
     close_pool(state.pool.clone()).await;
     if let Some(Err(error)) = serve_result {
         return Err(ServerError::Serve(error));

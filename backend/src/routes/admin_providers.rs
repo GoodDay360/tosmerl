@@ -30,6 +30,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/providers", get(list_providers))
         .route("/providers/sync", post(sync_providers))
+        .route("/providers/catalog", patch(update_catalog_settings))
         .route(
             "/providers/{id}",
             patch(update_provider).delete(delete_provider),
@@ -49,6 +50,12 @@ pub fn router() -> Router<AppState> {
 #[serde(deny_unknown_fields)]
 struct ProvidersQuery {
     refresh: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CatalogSettingsPatchBody {
+    auto_sync: bool,
 }
 
 #[derive(Deserialize)]
@@ -396,6 +403,40 @@ async fn sync_providers(
         object.insert("catalog".to_string(), json!(catalog));
     }
     Ok(Json(response))
+}
+
+async fn update_catalog_settings(
+    State(state): State<AppState>,
+    admin: AdminContext,
+    Extension(client_ip): Extension<ClientIp>,
+    payload: Result<Json<CatalogSettingsPatchBody>, JsonRejection>,
+) -> ApiResult<Json<Value>> {
+    let context = admin.0;
+    let body = parse_json(payload)?;
+    let previous = provider_catalog::load_auto_sync_enabled(&state.pool)
+        .await
+        .map_err(ApiError::internal)?;
+    let mut tx = state.pool.begin().await.map_err(ApiError::internal)?;
+    provider_catalog::save_auto_sync_enabled(&mut tx, body.auto_sync)
+        .await
+        .map_err(ApiError::internal)?;
+    audit_admin(
+        &mut tx,
+        &context,
+        "admin.provider_catalog.update_settings",
+        Some("provider_catalog"),
+        None,
+        Some("providers.json"),
+        Some("auto_sync"),
+        json!({
+            "previous_auto_sync": previous,
+            "auto_sync": body.auto_sync,
+        }),
+        client_ip.0,
+    )
+    .await?;
+    tx.commit().await.map_err(ApiError::internal)?;
+    Ok(Json(providers_payload(&state, false).await?))
 }
 
 fn validate_default_provider(
