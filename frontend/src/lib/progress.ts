@@ -93,6 +93,7 @@ export class ProgressTracker {
   private saving = false
   private pending = false
   private pendingKeepalive = false
+  private suspended = false
   private destroyed = false
 
   constructor(opts: ProgressTrackerOptions) {
@@ -110,11 +111,11 @@ export class ProgressTracker {
     this.latest = { position, duration: event.duration, ended: event.event === 'ended' }
     // Only the 10-second interval saves progress; pause/seek/ended just update
     // the latest snapshot so rapid events cannot spam the server.
-    this.startTimer()
+    if (!this.suspended) this.startTimer()
   }
 
   startTimer(): void {
-    if (!this.enabled || this.destroyed || this.timer) return
+    if (!this.enabled || this.destroyed || this.suspended || this.timer) return
     this.timer = setInterval(() => {
       void this.flush(false)
     }, this.opts.intervalMs ?? 10_000)
@@ -125,6 +126,19 @@ export class ProgressTracker {
       clearInterval(this.timer)
       this.timer = null
     }
+  }
+
+  /** Pause background saves while the tab/device is inactive or syncing. */
+  suspend(): void {
+    if (this.destroyed) return
+    this.suspended = true
+    this.stopTimer()
+  }
+
+  resume(): void {
+    if (this.destroyed || !this.suspended) return
+    this.suspended = false
+    if (this.latest) this.startTimer()
   }
 
   destroy(): void {
@@ -151,7 +165,7 @@ export class ProgressTracker {
   }
 
   private async flush(keepalive: boolean, force = false): Promise<void> {
-    if (!this.enabled) return
+    if (!this.enabled || this.suspended) return
     const payload = this.buildPayload()
     if (!payload) return
     const signature = `${payload.position_seconds}|${payload.duration_seconds}|${payload.watched}`

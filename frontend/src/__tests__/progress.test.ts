@@ -298,6 +298,23 @@ describe('ProgressTracker', () => {
     expect(decideResume(null, caps).shouldResume).toBe(false)
   })
 
+  it('suspends saves while hidden and resumes with the latest snapshot', async () => {
+    const { tracker, save } = makeTracker()
+    tracker.handleEvent({ event: 'play', position: 0, duration: 100 })
+    tracker.handleEvent({ event: 'time', position: 10, duration: 100 })
+    tracker.suspend()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(save).not.toHaveBeenCalled()
+    tracker.handleEvent({ event: 'time', position: 20, duration: 100 })
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(save).not.toHaveBeenCalled()
+    tracker.resume()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(save.mock.calls[0][0].position_seconds).toBe(20)
+    tracker.destroy()
+  })
+
   it('detects when a switched player reached the resume timestamp', () => {
     expect(isResumePositionReached(0, 0)).toBe(true)
     expect(isResumePositionReached(0, 40)).toBe(false)

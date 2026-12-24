@@ -272,3 +272,200 @@ describe('WatchPage provider switching recovery', () => {
     view.unmount()
   })
 })
+
+describe('WatchPage cross-device progress reconciliation', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    mockedGet.mockReset()
+    mockedFetch.mockReset()
+    mockedFetch.mockResolvedValue({ applied: true })
+    resetProviderRegistry()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  function mockedTvPage(
+    latestProgress: Record<string, unknown> | null,
+    ep2Progress: Record<string, unknown> | null = null,
+  ) {
+    const caps = { progress: true, seek: true, resume: true, subtitles: true }
+    const oldEp1 = {
+      id: 'p1',
+      title_ref: 'simkl:77',
+      type: 'tv',
+      season: 1,
+      episode: 1,
+      position_seconds: 10,
+      duration_seconds: 100,
+      watched: false,
+      updated_at: '2026-12-22T08:00:00.000Z',
+      client_updated_at: '2026-12-22T08:00:00.000Z',
+    }
+    mockedGet.mockImplementation(async (path: string, query?: Record<string, unknown>) => {
+      if (path === '/titles/tv/77') {
+        return {
+          title_ref: 'simkl:77',
+          type: 'tv',
+          simkl_id: '77',
+          title: 'Test Show',
+          overview: 'A test overview.',
+          year: 2026,
+          genres: ['Drama'],
+          rating: 8.2,
+          stale: false,
+          seasons: [{ season: 1, episode_count: 2 }],
+          user_state: { favorited: false, favorite_category_ids: [], progress: null },
+        }
+      }
+      if (path === '/titles/tv/77/episodes') {
+        return {
+          items: [
+            { season: 1, episode: 1, title: 'One' },
+            { season: 1, episode: 2, title: 'Two' },
+          ],
+        }
+      }
+      if (path === '/providers') return { items: [] }
+      if (path === '/progress') {
+        if (query?.limit === 1) {
+          return {
+            items: latestProgress ? [latestProgress] : [],
+            page: 1,
+            limit: 1,
+            has_more: false,
+          }
+        }
+        const episode = Number(query?.episode ?? 1)
+        if (episode === 2) {
+          return {
+            items: ep2Progress ? [ep2Progress] : [],
+            page: 1,
+            limit: 100,
+            has_more: false,
+          }
+        }
+        return { items: [oldEp1], page: 1, limit: 100, has_more: false }
+      }
+      if (path === '/providers/resolve') {
+        const episode = Number(query?.episode ?? 1)
+        return {
+          title_ref: 'simkl:77',
+          type: 'tv',
+          availability: 'playable',
+          selected_provider_id: 'framextv',
+          sources: [
+            {
+              provider_id: 'framextv',
+              priority: 10,
+              url: `https://framextv.app/embed/77/1/${episode}`,
+              source_type: 'direct',
+              allowed_origins: ['https://framextv.app'],
+              capabilities: caps,
+            },
+          ],
+          where_to_watch: [],
+        }
+      }
+      return { items: [] }
+    })
+  }
+
+  it('updates the current episode to newer progress from another device', async () => {
+    mockedTvPage({
+      id: 'p1',
+      title_ref: 'simkl:77',
+      type: 'tv',
+      season: 1,
+      episode: 1,
+      position_seconds: 20,
+      duration_seconds: 100,
+      watched: false,
+      updated_at: '2026-12-22T10:00:00.000Z',
+      client_updated_at: '2026-12-22T10:00:00.000Z',
+    })
+    const context = createUiContext('mocha', 'en')
+    const view = mountWithApp(() => createComponent(WatchPage, {}), context, {
+      path: '/watch/tv/77?season=1&episode=1',
+    })
+    await flushPromises()
+    await flushPromises()
+
+    const iframe = view.container.querySelector('iframe') as HTMLIFrameElement
+    const fakeWindow = attachFakeContentWindow(iframe)
+
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(0)
+
+    dispatchProviderMessage(iframe, 'https://framextv.app', { type: 'frameXTV:ready' })
+    await vi.advanceTimersByTimeAsync(450)
+    expect(fakeWindow.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'frameXTV:command', command: 'seek', time: 20 }),
+      'https://framextv.app',
+    )
+
+    view.unmount()
+  })
+
+  it('navigates to the newer episode when the same title moved on from another device', async () => {
+    const ep2 = {
+      id: 'p2',
+      title_ref: 'simkl:77',
+      type: 'tv',
+      season: 1,
+      episode: 2,
+      position_seconds: 20,
+      duration_seconds: 100,
+      watched: false,
+      updated_at: '2026-12-22T10:00:00.000Z',
+      client_updated_at: '2026-12-22T10:00:00.000Z',
+    }
+    mockedTvPage(ep2, ep2)
+    const context = createUiContext('mocha', 'en')
+    const view = mountWithApp(() => createComponent(WatchPage, {}), context, {
+      path: '/watch/tv/77?season=1&episode=1',
+    })
+    await flushPromises()
+    await flushPromises()
+    expect(view.location?.query.episode).toBe('1')
+
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(view.location?.pathname).toBe('/watch/tv/77')
+    expect(view.location?.query.season).toBe('1')
+    expect(view.location?.query.episode).toBe('2')
+
+    view.unmount()
+  })
+
+  it('ignores a progress event that belongs to another title', async () => {
+    mockedTvPage({
+      id: 'other',
+      title_ref: 'simkl:999',
+      type: 'tv',
+      season: 1,
+      episode: 5,
+      position_seconds: 50,
+      duration_seconds: 100,
+      watched: false,
+      updated_at: '2026-12-22T10:00:00.000Z',
+    })
+    const context = createUiContext('mocha', 'en')
+    const view = mountWithApp(() => createComponent(WatchPage, {}), context, {
+      path: '/watch/tv/77?season=1&episode=1',
+    })
+    await flushPromises()
+    await flushPromises()
+
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+
+    expect(view.location?.query.episode).toBe('1')
+    view.unmount()
+  })
+})

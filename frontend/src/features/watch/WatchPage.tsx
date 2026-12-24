@@ -5,7 +5,14 @@ import { useTypedI18n } from '@/i18n'
 import { api, apiFetch } from '@/lib/http'
 import { translateError } from '@/lib/errors'
 import { formatClock } from '@/lib/intl'
-import { findProgressForEpisode, hasProgressSlot, progressQuery, sortEpisodes, titleRefFor } from '@/lib/endpoints'
+import {
+  findLatestProgressForTitle,
+  findProgressForEpisode,
+  hasProgressSlot,
+  progressQuery,
+  sortEpisodes,
+  titleRefFor,
+} from '@/lib/endpoints'
 import {
   ProgressTracker,
   isResumePositionReached,
@@ -91,6 +98,7 @@ export default function WatchPage() {
   const [latestPosition, setLatestPosition] = createSignal(0)
   const [latestDuration, setLatestDuration] = createSignal(0)
   const [resumePosition, setResumePosition] = createSignal(0)
+  const [seekNonce, setSeekNonce] = createSignal(0)
   const [resumeUnsupported, setResumeUnsupported] = createSignal(false)
   const [watchedLocally, setWatchedLocally] = createSignal(false)
   const [markBusy, setMarkBusy] = createSignal(false)
@@ -101,12 +109,30 @@ export default function WatchPage() {
   let resolveSeq = 0
   let episodeSeq = 0
   let switchSeq = 0
+  let progressSyncSeq = 0
+  let progressSyncPromise: Promise<void> | null = null
+  let progressSyncQueued = false
+  let syncedProgressStamp = 0
+  let wakeCheckTimer: ReturnType<typeof setInterval> | null = null
+  let lastWakeTick = 0
   let resumeHoldTarget = 0
   let resumeHoldTimer: ReturnType<typeof setTimeout> | null = null
   let audioSwitchTimer: ReturnType<typeof setTimeout> | null = null
   let playerPointerInside = false
   let audioSwitchFocused = false
   const RESUME_HOLD_TIMEOUT_MS = 30_000
+  const WAKE_CHECK_INTERVAL_MS = 5_000
+  const WAKE_GAP_THRESHOLD_MS = 15_000
+
+  function progressStamp(progress: ProgressView | null | undefined): number {
+    const parsed = Date.parse(progress?.updated_at ?? progress?.client_updated_at ?? '')
+    return Number.isFinite(parsed) ? parsed : 0
+  }
+
+  function noteSyncedProgress(progress: ProgressView | null | undefined): void {
+    const stamp = progressStamp(progress)
+    if (stamp > syncedProgressStamp) syncedProgressStamp = stamp
+  }
 
   function clearResumeHold(): void {
     if (resumeHoldTimer) clearTimeout(resumeHoldTimer)
@@ -273,7 +299,7 @@ export default function WatchPage() {
       providerId: source.provider_id,
       capabilities: caps,
       save: async (payload: ProgressPayload, options: { keepalive: boolean }) => {
-        return apiFetch<{ applied?: boolean }>('/progress', {
+        const result = await apiFetch<{ applied?: boolean; progress?: ProgressView | null }>('/progress', {
           method: 'PUT',
           body: {
             title_ref: payload.titleRef,
@@ -288,6 +314,11 @@ export default function WatchPage() {
           },
           keepalive: options.keepalive,
         })
+        if (result?.progress) {
+          if (result.applied === false) queueMicrotask(() => requestProgressSync())
+          else noteSyncedProgress(result.progress)
+        }
+        return result ? { applied: result.applied, progress: result.progress ?? undefined } : undefined
       },
     })
   }
@@ -368,6 +399,7 @@ export default function WatchPage() {
   function onSourceChange(payload: { season?: number; episode?: number }): void {
     if (!isSeries() || !hasProgressSlot(payload.season, payload.episode)) return
     if (payload.season === season() && payload.episode === episode()) return
+    progressSyncSeq += 1
     destroyTracker()
     const query = new URLSearchParams()
     for (const [key, value] of Object.entries(location.query)) {
@@ -384,6 +416,90 @@ export default function WatchPage() {
     navigate(`/watch/${type()}/${simklId()}${qs ? `?${qs}` : ''}`, { replace: true })
   }
 
+  function requestProgressSync(): void {
+    if (progressSyncPromise) {
+      progressSyncQueued = true
+      return
+    }
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+    if (loading() || error() || !detail()) return
+    progressSyncPromise = syncLatestProgress()
+      .catch(() => {
+        tracker?.resume()
+      })
+      .finally(() => {
+        progressSyncPromise = null
+        if (progressSyncQueued) {
+          progressSyncQueued = false
+          requestProgressSync()
+        }
+      })
+  }
+
+  async function syncLatestProgress(): Promise<void> {
+    const seq = ++progressSyncSeq
+    const targetTitle = titleRef()
+    const targetType = type()
+    tracker?.suspend()
+    const remote = await findLatestProgressForTitle(targetTitle, targetType)
+    if (
+      seq !== progressSyncSeq ||
+      targetTitle !== titleRef() ||
+      targetType !== type() ||
+      (typeof document !== 'undefined' && document.visibilityState === 'hidden')
+    ) {
+      return
+    }
+    if (!remote || remote.title_ref !== targetTitle || progressStamp(remote) <= syncedProgressStamp) {
+      tracker?.resume()
+      return
+    }
+    await applyRemoteProgress(remote)
+  }
+
+  async function applyRemoteProgress(remote: ProgressView): Promise<void> {
+    if (
+      isSeries() &&
+      hasProgressSlot(remote.season, remote.episode) &&
+      (remote.season !== season() || remote.episode !== episode())
+    ) {
+      noteSyncedProgress(remote)
+      const query = new URLSearchParams()
+      for (const [key, value] of Object.entries(location.query)) {
+        if (Array.isArray(value)) {
+          for (const item of value) query.append(key, item)
+        } else if (value !== undefined) {
+          query.set(key, value)
+        }
+      }
+      query.delete('restart')
+      query.set('season', String(remote.season))
+      query.set('episode', String(remote.episode))
+      const qs = query.toString()
+      navigate(`/watch/${type()}/${encodeURIComponent(simklId())}${qs ? `?${qs}` : ''}`, { replace: true })
+      return
+    }
+
+    noteSyncedProgress(remote)
+    setInitialProgress(remote)
+    setWatchedLocally(Boolean(remote.watched))
+    setResumeUnsupported(false)
+    const duration = remote.duration_seconds ?? 0
+    if (duration > 0) setLatestDuration(duration)
+    const position = remote.watched ? 0 : Math.max(0, remote.position_seconds ?? 0)
+    setLatestPosition(position)
+    setResumePosition(position)
+    const source = activeSource()
+    const caps = activeCapabilities()
+    if (position > 0 && caps.resume && caps.seek) {
+      armResumeHold(position)
+      setSeekNonce((value) => value + 1)
+    } else {
+      clearResumeHold()
+    }
+    if (source) buildTracker(source)
+  }
+
   async function switchProvider(source: ResolveSource): Promise<void> {
     if (source.provider_id === selectedProviderId() && !failedProviderIds().includes(source.provider_id)) return
     const seq = ++switchSeq
@@ -392,7 +508,10 @@ export default function WatchPage() {
     try {
       const progress = await findProgressForEpisode(titleRef(), type(), season(), episode())
       if (seq !== switchSeq) return
-      if (progress) setInitialProgress(progress)
+      if (progress) {
+        noteSyncedProgress(progress)
+        setInitialProgress(progress)
+      }
     } catch {
       /* use in-memory position */
       if (seq !== switchSeq) return
@@ -411,7 +530,7 @@ export default function WatchPage() {
     try {
       const position = latestPosition() > 0 ? latestPosition() : (initialProgress()?.position_seconds ?? null)
       const duration = latestDuration() > 0 ? latestDuration() : (initialProgress()?.duration_seconds ?? null)
-      await apiFetch('/progress', {
+      const result = await apiFetch<{ applied?: boolean; progress?: ProgressView | null }>('/progress', {
         method: 'PUT',
         body: {
           title_ref: titleRef(),
@@ -425,6 +544,7 @@ export default function WatchPage() {
           client_updated_at: new Date().toISOString(),
         },
       })
+      if (result?.progress) noteSyncedProgress(result.progress)
       setWatchedLocally(true)
       ui.notify(t('watch.watchedMarked'), 'success')
     } catch (err) {
@@ -496,6 +616,8 @@ export default function WatchPage() {
     const keptProvider = selectedProviderId()
     const seq = ++episodeSeq
     switchSeq += 1
+    progressSyncSeq += 1
+    syncedProgressStamp = 0
     destroyTracker()
     clearResumeHold()
     setError('')
@@ -506,6 +628,7 @@ export default function WatchPage() {
     try {
       const progressResult = await findProgressForEpisode(titleRef(), type(), season(), episode())
       if (seq !== episodeSeq) return
+      noteSyncedProgress(progressResult)
       setInitialProgress(progressResult)
       await loadResolve()
       if (seq !== episodeSeq) return
@@ -519,6 +642,8 @@ export default function WatchPage() {
   async function load(): Promise<void> {
     ++episodeSeq
     switchSeq += 1
+    progressSyncSeq += 1
+    syncedProgressStamp = 0
     destroyTracker()
     clearResumeHold()
     playerPointerInside = false
@@ -542,6 +667,7 @@ export default function WatchPage() {
         ensureProviderRegistry(),
       ])
       setDetail(detailResult)
+      noteSyncedProgress(progressResult)
       setInitialProgress(progressResult)
       document.title = `${detailResult.title} | TosMerl`
       if (isSeries()) {
@@ -581,8 +707,37 @@ export default function WatchPage() {
     navigate(`/title/${type()}/${simklId()}`)
   }
 
+  function onDocumentVisibilityChange(): void {
+    if (document.visibilityState === 'hidden') {
+      tracker?.suspend()
+      lastWakeTick = Date.now()
+      return
+    }
+    lastWakeTick = Date.now()
+    requestProgressSync()
+  }
+
+  function onWakeSignal(): void {
+    lastWakeTick = Date.now()
+    requestProgressSync()
+  }
+
+  function checkWakeGap(): void {
+    const now = Date.now()
+    const elapsed = now - lastWakeTick
+    lastWakeTick = now
+    if (elapsed > WAKE_GAP_THRESHOLD_MS && document.visibilityState !== 'hidden') requestProgressSync()
+  }
+
   onMount(() => {
     void load()
+    lastWakeTick = Date.now()
+    document.addEventListener('visibilitychange', onDocumentVisibilityChange)
+    document.addEventListener('resume', onWakeSignal)
+    window.addEventListener('focus', onWakeSignal)
+    window.addEventListener('online', onWakeSignal)
+    window.addEventListener('pageshow', onWakeSignal)
+    wakeCheckTimer = setInterval(checkWakeGap, WAKE_CHECK_INTERVAL_MS)
   })
   createEffect(
     on(
@@ -604,9 +759,17 @@ export default function WatchPage() {
     ),
   )
   onCleanup(() => {
+    progressSyncSeq += 1
     destroyTracker()
     clearResumeHold()
     clearAudioSwitchTimer()
+    if (wakeCheckTimer) clearInterval(wakeCheckTimer)
+    wakeCheckTimer = null
+    document.removeEventListener('visibilitychange', onDocumentVisibilityChange)
+    document.removeEventListener('resume', onWakeSignal)
+    window.removeEventListener('focus', onWakeSignal)
+    window.removeEventListener('online', onWakeSignal)
+    window.removeEventListener('pageshow', onWakeSignal)
   })
 
   return (
@@ -806,6 +969,7 @@ export default function WatchPage() {
                                   poster={detail()!.fanart_url || detail()!.poster_url}
                                   title={detail()!.title}
                                   resumePosition={resumePosition()}
+                                  seekNonce={seekNonce()}
                                   onPlayerEvent={onPlayerEvent}
                                   onReady={onReady}
                                 />
@@ -826,6 +990,7 @@ export default function WatchPage() {
                                 episode={episode()}
                                 title={detail()!.title}
                                 resumePosition={resumePosition()}
+                                seekNonce={seekNonce()}
                                 capabilities={activeCapabilities()}
                                 onPlayerEvent={onPlayerEvent}
                                 onSourceChange={onSourceChange}

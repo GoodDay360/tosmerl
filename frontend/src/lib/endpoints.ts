@@ -80,6 +80,21 @@ export async function findProgressForEpisode(
   }
 }
 
+export async function findLatestProgressForTitle(titleRef: string, type: MediaType): Promise<ProgressView | null> {
+  try {
+    const page = await api.get<Paged<ProgressView>>('/progress', {
+      view: 'history',
+      title_ref: titleRef,
+      type,
+      limit: 1,
+      page: 1,
+    })
+    return page.items?.[0] ?? null
+  } catch {
+    return null
+  }
+}
+
 export async function fetchTitleDetail(type: MediaType, simklId: string): Promise<TitleDetail> {
   return api.get<TitleDetail>(`/titles/${type}/${encodeURIComponent(simklId)}`)
 }

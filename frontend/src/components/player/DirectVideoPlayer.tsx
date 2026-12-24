@@ -7,6 +7,7 @@ export interface DirectVideoPlayerProps {
   poster?: string | null
   title?: string
   resumePosition?: number
+  seekNonce?: number
   onPlayerEvent?: (event: PlayerEvent) => void
   onReady?: () => void
 }
@@ -71,14 +72,22 @@ export default function DirectVideoPlayer(props: DirectVideoPlayerProps) {
 
   createEffect(
     on(
-      () => props.resumePosition ?? 0,
-      (value) => {
+      () => `${props.resumePosition ?? 0}|${props.seekNonce ?? 0}`,
+      () => {
+        const value = props.resumePosition ?? 0
         const video = videoRef
-        if (video && value > 0 && !seekedOnLoad) {
+        if (!video || value <= 0) return
+        const max = Math.max(0, (video.duration || value) - 0.1)
+        const target = Math.min(value, max)
+        if (video.readyState >= 1) {
+          if (Math.abs(video.currentTime - target) > 0.5) video.currentTime = target
           seekedOnLoad = true
-          video.currentTime = value
+        } else if (!seekedOnLoad) {
+          seekedOnLoad = true
+          video.currentTime = target
         }
       },
+      { defer: true },
     ),
   )
 

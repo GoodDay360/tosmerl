@@ -23,6 +23,7 @@ export interface ProviderPlayerProps {
   episode?: number | null
   title?: string
   resumePosition?: number
+  seekNonce?: number
   capabilities?: Capabilities
   loadTimeoutMs?: number
   onPlayerEvent?: (event: PlayerEvent) => void
@@ -204,6 +205,29 @@ export default function ProviderPlayer(props: ProviderPlayerProps) {
         if (currentSourceKey === key) return
         currentSourceKey = key
         startLoading()
+      },
+      { defer: true },
+    ),
+  )
+
+  createEffect(
+    on(
+      () => `${props.resumePosition ?? 0}|${props.seekNonce ?? 0}`,
+      () => {
+        if (currentSourceKey !== `${props.providerId}|${props.source.url}`) return
+        const target =
+          (props.resumePosition ?? 0) > 0 && capabilities().resume && capabilities().seek
+            ? (props.resumePosition ?? 0)
+            : 0
+        stopResumeSeek()
+        resumeTarget = target
+        resumeReached = target <= 0
+        resumeSeekStarted = false
+        seekAttempts = 0
+        if (target > 0 && ready() && !failed()) {
+          resumeSeekStarted = true
+          scheduleResumeSeek(0)
+        }
       },
       { defer: true },
     ),
