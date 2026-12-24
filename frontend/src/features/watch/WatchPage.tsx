@@ -6,7 +6,13 @@ import { api, apiFetch } from '@/lib/http'
 import { translateError } from '@/lib/errors'
 import { formatClock } from '@/lib/intl'
 import { findProgressForEpisode, hasProgressSlot, progressQuery, sortEpisodes, titleRefFor } from '@/lib/endpoints'
-import { ProgressTracker, planInitialResume, planSwitchResume, type ProgressPayload } from '@/lib/progress'
+import {
+  ProgressTracker,
+  isResumePositionReached,
+  planInitialResume,
+  planSwitchResume,
+  type ProgressPayload,
+} from '@/lib/progress'
 import {
   ensureProviderRegistry,
   getAdapter,
@@ -94,9 +100,29 @@ export default function WatchPage() {
   let tracker: ProgressTracker | null = null
   let resolveSeq = 0
   let episodeSeq = 0
+  let switchSeq = 0
+  let resumeHoldTarget = 0
+  let resumeHoldTimer: ReturnType<typeof setTimeout> | null = null
   let audioSwitchTimer: ReturnType<typeof setTimeout> | null = null
   let playerPointerInside = false
   let audioSwitchFocused = false
+  const RESUME_HOLD_TIMEOUT_MS = 30_000
+
+  function clearResumeHold(): void {
+    if (resumeHoldTimer) clearTimeout(resumeHoldTimer)
+    resumeHoldTimer = null
+    resumeHoldTarget = 0
+  }
+
+  function armResumeHold(target: number): void {
+    clearResumeHold()
+    if (!Number.isFinite(target) || target <= 0) return
+    resumeHoldTarget = target
+    resumeHoldTimer = setTimeout(() => {
+      resumeHoldTimer = null
+      resumeHoldTarget = 0
+    }, RESUME_HOLD_TIMEOUT_MS)
+  }
 
   function clearAudioSwitchTimer(): void {
     if (audioSwitchTimer) clearTimeout(audioSwitchTimer)
@@ -280,6 +306,8 @@ export default function WatchPage() {
         : planSwitchResume(initialProgress(), caps, latestPosition(), latestDuration(), restartRequested())
     setResumeUnsupported(plan.unsupported)
     setResumePosition(plan.position)
+    if (plan.position > 0 && caps.resume && caps.seek) armResumeHold(plan.position)
+    else clearResumeHold()
     if (plan.alreadyWatched) setWatchedLocally(true)
     buildTracker(source)
   }
@@ -296,6 +324,8 @@ export default function WatchPage() {
   }
 
   function onProviderFailed(providerId: string): void {
+    if (providerId !== selectedProviderId()) return
+    switchSeq += 1
     if (!failedProviderIds().includes(providerId)) {
       setFailedProviderIds((current) => [...current, providerId])
     }
@@ -305,12 +335,23 @@ export default function WatchPage() {
     if (next) {
       selectSource(next, 'switch')
     } else {
+      clearResumeHold()
       setSelectedProviderId(null)
       setActiveSource(null)
     }
   }
 
   function onPlayerEvent(event: PlayerEvent): void {
+    if (resumeHoldTarget > 0) {
+      if (isResumePositionReached(event.position, resumeHoldTarget, event.duration) || event.event === 'ended') {
+        clearResumeHold()
+      } else {
+        // Hold progress writes until the newly selected provider finishes
+        // seeking to the resume timestamp; otherwise its initial 0s events
+        // would overwrite saved watch progress.
+        return
+      }
+    }
     setLatestPosition(event.position)
     setLatestDuration(event.duration)
     if (event.event === 'ended' || (event.duration > 0 && event.position / event.duration >= 0.9))
@@ -345,13 +386,16 @@ export default function WatchPage() {
 
   async function switchProvider(source: ResolveSource): Promise<void> {
     if (source.provider_id === selectedProviderId() && !failedProviderIds().includes(source.provider_id)) return
+    const seq = ++switchSeq
     destroyTracker()
     setFailedProviderIds((current) => current.filter((id) => id !== source.provider_id))
     try {
       const progress = await findProgressForEpisode(titleRef(), type(), season(), episode())
+      if (seq !== switchSeq) return
       if (progress) setInitialProgress(progress)
     } catch {
       /* use in-memory position */
+      if (seq !== switchSeq) return
     }
     selectSource(source, 'switch')
   }
@@ -432,8 +476,10 @@ export default function WatchPage() {
         (source) => source.provider_id === currentId,
       )
       if (nextSource) {
+        const nextCaps = capabilitiesFor(nextSource)
         setActiveSource(nextSource)
-        setActiveCapabilities(capabilitiesFor(nextSource))
+        setActiveCapabilities(nextCaps)
+        if (startAt && nextCaps.resume && nextCaps.seek) armResumeHold(startAt)
       } else if (!error()) {
         trySelectInitial()
       }
@@ -449,7 +495,9 @@ export default function WatchPage() {
   async function loadEpisodeContext(): Promise<void> {
     const keptProvider = selectedProviderId()
     const seq = ++episodeSeq
+    switchSeq += 1
     destroyTracker()
+    clearResumeHold()
     setError('')
     setFailedProviderIds([])
     setLatestPosition(0)
@@ -470,7 +518,9 @@ export default function WatchPage() {
 
   async function load(): Promise<void> {
     ++episodeSeq
+    switchSeq += 1
     destroyTracker()
+    clearResumeHold()
     playerPointerInside = false
     audioSwitchFocused = false
     hideAudioSwitch()
@@ -555,6 +605,7 @@ export default function WatchPage() {
   )
   onCleanup(() => {
     destroyTracker()
+    clearResumeHold()
     clearAudioSwitchTimer()
   })
 
@@ -748,33 +799,41 @@ export default function WatchPage() {
                               </div>
                             }
                           >
-                            <DirectVideoPlayer
-                              src={directUrl()!}
-                              poster={detail()!.fanart_url || detail()!.poster_url}
-                              title={detail()!.title}
-                              resumePosition={resumePosition()}
-                              onPlayerEvent={onPlayerEvent}
-                              onReady={onReady}
-                            />
+                            <Show keyed when={activeSource()!.provider_id}>
+                              {(_providerId) => (
+                                <DirectVideoPlayer
+                                  src={directUrl()!}
+                                  poster={detail()!.fanart_url || detail()!.poster_url}
+                                  title={detail()!.title}
+                                  resumePosition={resumePosition()}
+                                  onPlayerEvent={onPlayerEvent}
+                                  onReady={onReady}
+                                />
+                              )}
+                            </Show>
                           </Show>
                         </Match>
                         <Match when={activeSource() && selectedProviderId()}>
-                          <ProviderPlayer
-                            providerId={selectedProviderId()!}
-                            providerLabel={serverLabel(selectedProviderId()!)}
-                            source={activeSource()!}
-                            titleRef={titleRef()}
-                            type={type()}
-                            season={season()}
-                            episode={episode()}
-                            title={detail()!.title}
-                            resumePosition={resumePosition()}
-                            capabilities={activeCapabilities()}
-                            onPlayerEvent={onPlayerEvent}
-                            onSourceChange={onSourceChange}
-                            onFailed={onProviderFailed}
-                            onReady={onReady}
-                          />
+                          <Show keyed when={selectedProviderId()}>
+                            {(providerId) => (
+                              <ProviderPlayer
+                                providerId={providerId}
+                                providerLabel={serverLabel(providerId)}
+                                source={activeSource()!}
+                                titleRef={titleRef()}
+                                type={type()}
+                                season={season()}
+                                episode={episode()}
+                                title={detail()!.title}
+                                resumePosition={resumePosition()}
+                                capabilities={activeCapabilities()}
+                                onPlayerEvent={onPlayerEvent}
+                                onSourceChange={onSourceChange}
+                                onFailed={onProviderFailed}
+                                onReady={onReady}
+                              />
+                            )}
+                          </Show>
                         </Match>
                       </Switch>
                     </Show>

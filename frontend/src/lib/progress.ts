@@ -221,3 +221,25 @@ export function planSwitchResume(
   }
   return planInitialResume(initialProgress, capabilities, restart)
 }
+
+export const RESUME_POSITION_TOLERANCE_SECONDS = 2
+
+/**
+ * True once a freshly switched/loaded player reported a position at the
+ * resume timestamp we asked it to seek to. Until then, position events from
+ * the new provider (typically 0) must not overwrite saved progress.
+ */
+export function isResumePositionReached(position: number, target: number, duration = 0): boolean {
+  if (!Number.isFinite(target) || target <= 0) return true
+  if (!Number.isFinite(position) || position < 0) return false
+  if (Math.abs(position - target) <= RESUME_POSITION_TOLERANCE_SECONDS) return true
+  if (
+    Number.isFinite(duration) &&
+    duration > 0 &&
+    target >= duration - RESUME_POSITION_TOLERANCE_SECONDS &&
+    position >= duration - RESUME_POSITION_TOLERANCE_SECONDS
+  ) {
+    return true
+  }
+  return false
+}

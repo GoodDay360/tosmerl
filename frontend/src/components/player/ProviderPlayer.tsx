@@ -4,9 +4,14 @@ import { useTypedI18n } from '@/i18n'
 import type { Capabilities, MediaType, ResolveSource } from '@/lib/types'
 import type { AdapterParseState, PlayerEvent } from '@/providers/adapters/types'
 import { getAdapter, parseProviderMessage, sendProviderCommand, validateSourceUrl } from '@/providers/adapters/registry'
+import { isResumePositionReached } from '@/lib/progress'
 import { providerDisplayName } from '@/lib/endpoints'
 import { Button, Icon, ProgressCircular } from '@/components/ui'
 import './ProviderPlayer.css'
+
+const RESUME_SEEK_INITIAL_DELAY_MS = 450
+const RESUME_SEEK_RETRY_MS = 1500
+const RESUME_SEEK_MAX_ATTEMPTS = 20
 
 export interface ProviderPlayerProps {
   providerId: string
@@ -33,8 +38,11 @@ export default function ProviderPlayer(props: ProviderPlayerProps) {
   const [failed, setFailed] = createSignal(false)
   const [ready, setReady] = createSignal(false)
   let loadTimer: ReturnType<typeof setTimeout> | null = null
-  let settleTimer: ReturnType<typeof setTimeout> | null = null
-  let resumeSent = false
+  let seekTimer: ReturnType<typeof setTimeout> | null = null
+  let resumeTarget = 0
+  let resumeSeekStarted = false
+  let resumeReached = true
+  let seekAttempts = 0
   let adapterState: AdapterParseState = {}
   let currentSourceKey = ''
 
@@ -61,9 +69,40 @@ export default function ProviderPlayer(props: ProviderPlayerProps) {
 
   function clearTimers(): void {
     if (loadTimer) clearTimeout(loadTimer)
-    if (settleTimer) clearTimeout(settleTimer)
+    if (seekTimer) clearTimeout(seekTimer)
     loadTimer = null
-    settleTimer = null
+    seekTimer = null
+  }
+
+  function stopResumeSeek(): void {
+    if (seekTimer) clearTimeout(seekTimer)
+    seekTimer = null
+  }
+
+  function scheduleResumeSeek(delayMs: number): void {
+    stopResumeSeek()
+    if (resumeReached || resumeTarget <= 0 || seekAttempts >= RESUME_SEEK_MAX_ATTEMPTS) return
+    seekTimer = setTimeout(() => {
+      seekTimer = null
+      if (failed() || resumeReached || resumeTarget <= 0) return
+      sendProviderCommand(
+        props.providerId,
+        iframeRef?.contentWindow,
+        {
+          name: 'seek',
+          payload: { time: resumeTarget },
+        },
+        props.source.allowed_origins ?? adapter()?.allowedOrigins,
+      )
+      seekAttempts += 1
+      scheduleResumeSeek(RESUME_SEEK_RETRY_MS)
+    }, delayMs)
+  }
+
+  function confirmResumeReached(): void {
+    if (resumeReached) return
+    resumeReached = true
+    stopResumeSeek()
   }
 
   function fail(): void {
@@ -79,19 +118,9 @@ export default function ProviderPlayer(props: ProviderPlayerProps) {
     setReady(true)
     setLoading(false)
     clearTimers()
-    if (!resumeSent && (props.resumePosition ?? 0) > 0 && capabilities().resume && capabilities().seek) {
-      resumeSent = true
-      settleTimer = setTimeout(() => {
-        sendProviderCommand(
-          props.providerId,
-          iframeRef?.contentWindow,
-          {
-            name: 'seek',
-            payload: { time: props.resumePosition ?? 0 },
-          },
-          props.source.allowed_origins ?? adapter()?.allowedOrigins,
-        )
-      }, 450)
+    if (!resumeSeekStarted && !resumeReached && resumeTarget > 0) {
+      resumeSeekStarted = true
+      scheduleResumeSeek(RESUME_SEEK_INITIAL_DELAY_MS)
     }
     props.onReady?.()
   }
@@ -128,6 +157,13 @@ export default function ProviderPlayer(props: ProviderPlayerProps) {
       return
     }
     if (parsed.type === 'player') {
+      if (
+        !resumeReached &&
+        resumeTarget > 0 &&
+        isResumePositionReached(parsed.event.position, resumeTarget, parsed.event.duration)
+      ) {
+        confirmResumeReached()
+      }
       markReady()
       props.onPlayerEvent?.(parsed.event)
     }
@@ -142,7 +178,11 @@ export default function ProviderPlayer(props: ProviderPlayerProps) {
     setReady(false)
     setFailed(false)
     setLoading(true)
-    resumeSent = false
+    resumeTarget =
+      (props.resumePosition ?? 0) > 0 && capabilities().resume && capabilities().seek ? (props.resumePosition ?? 0) : 0
+    resumeSeekStarted = false
+    resumeReached = resumeTarget <= 0
+    seekAttempts = 0
     adapterState = adapter()?.createState?.() ?? {}
     if (!embedUrl()) {
       fail()
@@ -181,17 +221,19 @@ export default function ProviderPlayer(props: ProviderPlayerProps) {
 
   return (
     <div class="fx-player-frame position-relative w-full overflow-hidden rounded-xl">
-      <Show when={embedUrl() && !failed()}>
-        <iframe
-          ref={iframeRef}
-          src={embedUrl() ?? undefined}
-          title={iframeTitle()}
-          class="fx-player-iframe w-full h-full border-0 d-block"
-          allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
-          referrerpolicy="strict-origin-when-cross-origin"
-          allowfullscreen
-          onLoad={onIframeLoad}
-        />
+      <Show keyed when={!failed() ? embedUrl() : null}>
+        {(url) => (
+          <iframe
+            ref={iframeRef}
+            src={url}
+            title={iframeTitle()}
+            class="fx-player-iframe w-full h-full border-0 d-block"
+            allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+            referrerpolicy="strict-origin-when-cross-origin"
+            allowfullscreen
+            onLoad={onIframeLoad}
+          />
+        )}
       </Show>
       <Show when={loading() && !failed()}>
         <div class="fx-player-overlay d-flex flex-column align-center justify-center ga-3">

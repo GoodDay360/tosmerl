@@ -4,6 +4,7 @@ import {
   decideResume,
   isClientTimestampFuture,
   isClientTimestampStale,
+  isResumePositionReached,
   isWatched,
   planInitialResume,
   planSwitchResume,
@@ -295,5 +296,15 @@ describe('ProgressTracker', () => {
       unsupported: true,
     })
     expect(decideResume(null, caps).shouldResume).toBe(false)
+  })
+
+  it('detects when a switched player reached the resume timestamp', () => {
+    expect(isResumePositionReached(0, 0)).toBe(true)
+    expect(isResumePositionReached(0, 40)).toBe(false)
+    expect(isResumePositionReached(39, 40)).toBe(true)
+    expect(isResumePositionReached(42, 40)).toBe(true)
+    expect(isResumePositionReached(43, 40)).toBe(false)
+    expect(isResumePositionReached(99.9, 100, 100)).toBe(true)
+    expect(isResumePositionReached(0, 50, 100)).toBe(false)
   })
 })
