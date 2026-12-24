@@ -404,6 +404,7 @@ pub fn parse_progress_input_map(map: &Map<String, Value>) -> Result<ProgressInpu
         watched,
         client_updated_at: Some(client_updated_at),
         provider_id: None,
+        base_updated_at: None,
     })
 }
 

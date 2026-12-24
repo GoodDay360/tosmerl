@@ -2337,6 +2337,11 @@ const SPEC_JSON: &str = r#####"
             "type": "string",
             "format": "date-time",
             "description": "Reject if more than 5 minutes in the future; older than stored is ignored."
+          },
+          "base_updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Last updated_at the client observed for this title. If any episode has newer server progress, the write is skipped and applied=false returns that newer record."
           }
         }
       },

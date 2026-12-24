@@ -911,6 +911,7 @@ fn progress_input(
         watched: None,
         client_updated_at: client_ts,
         provider_id: None,
+        base_updated_at: None,
     }
 }
 
@@ -1061,6 +1062,7 @@ async fn progress_stale_future_equal_ninety_percent_and_manual_watch() {
         watched: Some(true),
         client_updated_at: None,
         provider_id: Some("framextv".to_string()),
+        base_updated_at: None,
     };
     let manual_result = progress::put_progress(&db.pool, user_id, manual.clone())
         .await
@@ -1305,6 +1307,91 @@ async fn progress_stale_future_equal_ninety_percent_and_manual_watch() {
     let other_user = make_user(&db.pool).await;
     let foreign = progress::delete_progress(&db.pool, other_user, manual_result.progress.id).await;
     assert!(matches!(foreign, Err(ServiceError::ProgressNotFound)));
+
+    db.cleanup().await;
+}
+
+#[tokio::test]
+async fn progress_base_revision_rejects_stale_device_and_allows_manual_episode_switch() {
+    let db = TestDb::new().await;
+    let user_id = make_user(&db.pool).await;
+    let now = Utc::now();
+
+    let ep1 = progress::put_progress(
+        &db.pool,
+        user_id,
+        progress_input(620, "tv", Some(1), Some(1), Some(10.0), Some(100.0), Some(now)),
+    )
+    .await
+    .unwrap();
+    assert!(ep1.applied);
+    let ep1_rev = DateTime::parse_from_rfc3339(&format_timestamp(ep1.progress.updated_at))
+        .unwrap()
+        .with_timezone(&Utc);
+
+    // Explicitly switching to another episode uses the title revision the client
+    // saw, so the write is accepted instead of bouncing back.
+    let ep2 = progress::ProgressInput {
+        base_updated_at: Some(ep1_rev),
+        ..progress_input(
+            620,
+            "tv",
+            Some(1),
+            Some(2),
+            Some(5.0),
+            Some(100.0),
+            Some(now + ChronoDuration::seconds(5)),
+        )
+    };
+    let ep2 = progress::put_progress(&db.pool, user_id, ep2)
+        .await
+        .unwrap();
+    assert!(ep2.applied);
+    assert_eq!(ep2.progress.episode, Some(2));
+
+    // A device still holding the older ep1 revision is rejected and receives the
+    // newer ep2 record instead of overwriting it.
+    let stale = progress::ProgressInput {
+        base_updated_at: Some(ep1_rev),
+        ..progress_input(
+            620,
+            "tv",
+            Some(1),
+            Some(1),
+            Some(20.0),
+            Some(100.0),
+            Some(now + ChronoDuration::seconds(10)),
+        )
+    };
+    let stale = progress::put_progress(&db.pool, user_id, stale)
+        .await
+        .unwrap();
+    assert!(!stale.applied);
+    assert_eq!(stale.progress.season, Some(1));
+    assert_eq!(stale.progress.episode, Some(2));
+    assert_eq!(stale.progress.position_seconds, Some(5.0));
+
+    // Once the client follows the returned revision, its next write applies.
+    let ep2_rev = DateTime::parse_from_rfc3339(&format_timestamp(stale.progress.updated_at))
+        .unwrap()
+        .with_timezone(&Utc);
+    let followed = progress::ProgressInput {
+        base_updated_at: Some(ep2_rev),
+        ..progress_input(
+            620,
+            "tv",
+            Some(1),
+            Some(1),
+            Some(20.0),
+            Some(100.0),
+            Some(now + ChronoDuration::seconds(15)),
+        )
+    };
+    let followed = progress::put_progress(&db.pool, user_id, followed)
+        .await
+        .unwrap();
+    assert!(followed.applied);
+    assert_eq!(followed.progress.episode, Some(1));
 
     db.cleanup().await;
 }

@@ -324,4 +324,27 @@ describe('ProgressTracker', () => {
     expect(isResumePositionReached(99.9, 100, 100)).toBe(true)
     expect(isResumePositionReached(0, 50, 100)).toBe(false)
   })
+
+  it('treats a cancelled save as unsaved and drops pending retries until the next tick', async () => {
+    const save = vi.fn(async () => ({ cancelled: true }))
+    const tracker = new ProgressTracker({
+      key: { titleRef: 'simkl:603', type: 'movie', season: null, episode: null },
+      providerId: 'framextv',
+      capabilities: caps,
+      save,
+      now,
+    })
+    tracker.handleEvent({ event: 'play', position: 0, duration: 100 })
+    tracker.handleEvent({ event: 'time', position: 10, duration: 100 })
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(save).toHaveBeenCalledTimes(1)
+    // Position updates arriving during the cancelled save must not trigger an
+    // immediate follow-up save.
+    tracker.handleEvent({ event: 'time', position: 20, duration: 100 })
+    await vi.runAllTicks()
+    expect(save).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(save).toHaveBeenCalledTimes(2)
+    tracker.destroy()
+  })
 })

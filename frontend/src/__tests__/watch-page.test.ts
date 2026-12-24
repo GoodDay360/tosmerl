@@ -290,6 +290,7 @@ describe('WatchPage cross-device progress reconciliation', () => {
     latestProgress: Record<string, unknown> | null,
     ep2Progress: Record<string, unknown> | null = null,
   ) {
+    let latest = latestProgress
     const caps = { progress: true, seek: true, resume: true, subtitles: true }
     const oldEp1 = {
       id: 'p1',
@@ -331,7 +332,7 @@ describe('WatchPage cross-device progress reconciliation', () => {
       if (path === '/progress') {
         if (query?.limit === 1) {
           return {
-            items: latestProgress ? [latestProgress] : [],
+            items: latest ? [latest] : [],
             page: 1,
             limit: 1,
             has_more: false,
@@ -370,10 +371,23 @@ describe('WatchPage cross-device progress reconciliation', () => {
       }
       return { items: [] }
     })
+    return {
+      setLatest(next: Record<string, unknown> | null) {
+        latest = next
+      },
+    }
   }
 
   it('updates the current episode to newer progress from another device', async () => {
-    mockedTvPage({
+    const page = mockedTvPage(null)
+    const context = createUiContext('mocha', 'en')
+    const view = mountWithApp(() => createComponent(WatchPage, {}), context, {
+      path: '/watch/tv/77?season=1&episode=1',
+    })
+    await flushPromises()
+    await flushPromises()
+    // Another device saves newer progress on the same episode after load.
+    page.setLatest({
       id: 'p1',
       title_ref: 'simkl:77',
       type: 'tv',
@@ -385,12 +399,6 @@ describe('WatchPage cross-device progress reconciliation', () => {
       updated_at: '2026-12-22T10:00:00.000Z',
       client_updated_at: '2026-12-22T10:00:00.000Z',
     })
-    const context = createUiContext('mocha', 'en')
-    const view = mountWithApp(() => createComponent(WatchPage, {}), context, {
-      path: '/watch/tv/77?season=1&episode=1',
-    })
-    await flushPromises()
-    await flushPromises()
 
     const iframe = view.container.querySelector('iframe') as HTMLIFrameElement
     const fakeWindow = attachFakeContentWindow(iframe)
@@ -422,7 +430,7 @@ describe('WatchPage cross-device progress reconciliation', () => {
       updated_at: '2026-12-22T10:00:00.000Z',
       client_updated_at: '2026-12-22T10:00:00.000Z',
     }
-    mockedTvPage(ep2, ep2)
+    const page = mockedTvPage(null, ep2)
     const context = createUiContext('mocha', 'en')
     const view = mountWithApp(() => createComponent(WatchPage, {}), context, {
       path: '/watch/tv/77?season=1&episode=1',
@@ -430,6 +438,8 @@ describe('WatchPage cross-device progress reconciliation', () => {
     await flushPromises()
     await flushPromises()
     expect(view.location?.query.episode).toBe('1')
+    // Another device moves on to episode 2 after load.
+    page.setLatest(ep2)
 
     window.dispatchEvent(new Event('focus'))
     await flushPromises()
@@ -439,6 +449,201 @@ describe('WatchPage cross-device progress reconciliation', () => {
     expect(view.location?.pathname).toBe('/watch/tv/77')
     expect(view.location?.query.season).toBe('1')
     expect(view.location?.query.episode).toBe('2')
+
+    view.unmount()
+  })
+
+  it('sends the last server revision and follows newer progress returned by a rejected save', async () => {
+    mockedTvPage(null)
+    const newer = {
+      id: 'p1',
+      title_ref: 'simkl:77',
+      type: 'tv',
+      season: 1,
+      episode: 1,
+      position_seconds: 60,
+      duration_seconds: 100,
+      watched: false,
+      updated_at: '2026-12-22T10:00:00.000Z',
+      client_updated_at: '2026-12-22T10:00:00.000Z',
+    }
+    mockedFetch.mockResolvedValueOnce({ applied: false, progress: newer })
+    const context = createUiContext('mocha', 'en')
+    const view = mountWithApp(() => createComponent(WatchPage, {}), context, {
+      path: '/watch/tv/77?season=1&episode=1',
+    })
+    await flushPromises()
+    await flushPromises()
+
+    const iframe = view.container.querySelector('iframe') as HTMLIFrameElement
+    const fakeWindow = attachFakeContentWindow(iframe)
+    const sendTime = (position: number) =>
+      dispatchProviderMessage(iframe, 'https://framextv.app', {
+        type: 'frameXTV:timeupdate',
+        currentTime: position,
+        duration: 100,
+      })
+    dispatchProviderMessage(iframe, 'https://framextv.app', { type: 'frameXTV:ready' })
+    await vi.advanceTimersByTimeAsync(450)
+    // Pass the initial resume point (10s) so progress events are accepted.
+    sendTime(10)
+    sendTime(20)
+    await vi.advanceTimersByTimeAsync(10_000)
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(1_000)
+    await flushPromises()
+
+    expect(mockedFetch).toHaveBeenCalledTimes(1)
+    expect(mockedFetch.mock.calls[0][1]?.method).toBe('PUT')
+    expect(mockedFetch.mock.calls[0][1]?.body).toMatchObject({
+      position_seconds: 20,
+      base_updated_at: '2026-12-22T08:00:00.000Z',
+    })
+    expect(fakeWindow.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'frameXTV:command', command: 'seek', time: 60 }),
+      'https://framextv.app',
+    )
+
+    view.unmount()
+  })
+
+  it('navigates to the newer episode returned by a rejected save', async () => {
+    mockedTvPage(null)
+    const ep2 = {
+      id: 'p2',
+      title_ref: 'simkl:77',
+      type: 'tv',
+      season: 1,
+      episode: 2,
+      position_seconds: 20,
+      duration_seconds: 100,
+      watched: false,
+      updated_at: '2026-12-22T10:00:00.000Z',
+      client_updated_at: '2026-12-22T10:00:00.000Z',
+    }
+    mockedFetch.mockResolvedValueOnce({ applied: false, progress: ep2 })
+    const context = createUiContext('mocha', 'en')
+    const view = mountWithApp(() => createComponent(WatchPage, {}), context, {
+      path: '/watch/tv/77?season=1&episode=1',
+    })
+    await flushPromises()
+    await flushPromises()
+
+    const iframe = view.container.querySelector('iframe') as HTMLIFrameElement
+    attachFakeContentWindow(iframe)
+    const sendTime = (position: number) =>
+      dispatchProviderMessage(iframe, 'https://framextv.app', {
+        type: 'frameXTV:timeupdate',
+        currentTime: position,
+        duration: 100,
+      })
+    sendTime(10)
+    sendTime(20)
+    await vi.advanceTimersByTimeAsync(10_000)
+    await flushPromises()
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(mockedFetch).toHaveBeenCalledTimes(1)
+    expect(view.location?.query.season).toBe('1')
+    expect(view.location?.query.episode).toBe('2')
+
+    view.unmount()
+  })
+
+  it('keeps a manually selected episode and saves with the title baseline', async () => {
+    const ep1Newer = {
+      id: 'p1',
+      title_ref: 'simkl:77',
+      type: 'tv',
+      season: 1,
+      episode: 1,
+      position_seconds: 40,
+      duration_seconds: 100,
+      watched: false,
+      updated_at: '2026-12-22T10:00:00.000Z',
+      client_updated_at: '2026-12-22T10:00:00.000Z',
+    }
+    mockedTvPage(ep1Newer)
+    const context = createUiContext('mocha', 'en')
+    const view = mountWithApp(() => createComponent(WatchPage, {}), context, {
+      path: '/watch/tv/77?season=1&episode=1',
+    })
+    await flushPromises()
+    await flushPromises()
+
+    view.navigate?.('/watch/tv/77?season=1&episode=2')
+    await flushPromises()
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(view.location?.query.episode).toBe('2')
+
+    const iframe = view.container.querySelector('iframe') as HTMLIFrameElement
+    attachFakeContentWindow(iframe)
+    const sendTime = (position: number) =>
+      dispatchProviderMessage(iframe, 'https://framextv.app', {
+        type: 'frameXTV:timeupdate',
+        currentTime: position,
+        duration: 100,
+      })
+    sendTime(5)
+    sendTime(15)
+    await vi.advanceTimersByTimeAsync(10_000)
+    await flushPromises()
+
+    expect(mockedFetch).toHaveBeenCalledTimes(1)
+    expect(mockedFetch.mock.calls[0][1]?.body).toMatchObject({
+      season: 1,
+      episode: 2,
+      base_updated_at: '2026-12-22T10:00:00.000Z',
+    })
+    expect(view.location?.query.episode).toBe('2')
+
+    view.unmount()
+  })
+
+  it('saves a manual backward seek with the current episode baseline', async () => {
+    const ep1Newer = {
+      id: 'p1',
+      title_ref: 'simkl:77',
+      type: 'tv',
+      season: 1,
+      episode: 1,
+      position_seconds: 10,
+      duration_seconds: 100,
+      watched: false,
+      updated_at: '2026-12-22T10:00:00.000Z',
+      client_updated_at: '2026-12-22T10:00:00.000Z',
+    }
+    mockedTvPage(ep1Newer)
+    const context = createUiContext('mocha', 'en')
+    const view = mountWithApp(() => createComponent(WatchPage, {}), context, {
+      path: '/watch/tv/77?season=1&episode=1',
+    })
+    await flushPromises()
+    await flushPromises()
+
+    const iframe = view.container.querySelector('iframe') as HTMLIFrameElement
+    attachFakeContentWindow(iframe)
+    const sendTime = (position: number) =>
+      dispatchProviderMessage(iframe, 'https://framextv.app', {
+        type: 'frameXTV:timeupdate',
+        currentTime: position,
+        duration: 100,
+      })
+    sendTime(10)
+    sendTime(15)
+    sendTime(5)
+    await vi.advanceTimersByTimeAsync(10_000)
+    await flushPromises()
+
+    expect(mockedFetch).toHaveBeenCalledTimes(1)
+    expect(mockedFetch.mock.calls[0][1]?.body).toMatchObject({
+      episode: 1,
+      position_seconds: 5,
+      base_updated_at: '2026-12-22T10:00:00.000Z',
+    })
+    expect(view.location?.query.episode).toBe('1')
 
     view.unmount()
   })

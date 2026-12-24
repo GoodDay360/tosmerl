@@ -30,6 +30,10 @@ pub struct ProgressInput {
     pub watched: Option<bool>,
     pub client_updated_at: Option<DateTime<Utc>>,
     pub provider_id: Option<String>,
+    /// Last `updated_at` this client observed for the title. When set and the
+    /// server has a newer progress row (for any episode), the write is rejected
+    /// and that newer row is returned instead.
+    pub base_updated_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone)]
@@ -185,6 +189,7 @@ struct ValidatedProgress {
     watched: bool,
     client_updated_at: DateTime<Utc>,
     provider_id: Option<String>,
+    base_updated_at: Option<DateTime<Utc>>,
 }
 
 fn validate_input(input: ProgressInput) -> Result<ValidatedProgress, ServiceError> {
@@ -316,6 +321,10 @@ fn validate_input(input: ProgressInput) -> Result<ValidatedProgress, ServiceErro
         watched,
         client_updated_at,
         provider_id,
+        base_updated_at: input
+            .base_updated_at
+            .map(|value| truncate_micros(value, "base_updated_at"))
+            .transpose()?,
     })
 }
 
@@ -465,6 +474,35 @@ async fn put_validated_progress(
     }
 
     let title = ensure_title(&mut tx, &validated.media_type, validated.simkl_id).await?;
+
+    if let Some(base_updated_at) = validated.base_updated_at {
+        // The client tells us which server revision it last saw. If the title
+        // moved on since then (another device saved any episode), skip this
+        // write and hand the newer record back so the client can follow it.
+        let latest = sqlx::query_as::<_, ProgressDbRow>(sqlx::AssertSqlSafe(format!(
+            r#"
+            SELECT {PROGRESS_COLUMNS}
+            FROM watch_progress
+            WHERE user_id = $1 AND title_id = $2
+            ORDER BY updated_at DESC, id DESC
+            LIMIT 1
+            "#
+        )))
+        .bind(user_id)
+        .bind(title.title_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some(latest) = latest {
+            // Timestamps are exchanged with millisecond precision.
+            if latest.updated_at.timestamp_millis() > base_updated_at.timestamp_millis() {
+                tx.commit().await?;
+                return Ok(ProgressPutResult {
+                    applied: false,
+                    progress: record_from_db(latest, &title),
+                });
+            }
+        }
+    }
 
     let existing = sqlx::query_as::<_, ProgressDbRow>(sqlx::AssertSqlSafe(format!(
         r#"

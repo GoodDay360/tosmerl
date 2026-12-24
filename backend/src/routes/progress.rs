@@ -62,6 +62,8 @@ struct PutProgressBody {
     provider_id: Option<String>,
     #[serde(default)]
     is_trailer: Option<bool>,
+    #[serde(default)]
+    base_updated_at: Option<DateTime<Utc>>,
 }
 
 async fn list_progress(
@@ -142,6 +144,7 @@ async fn put_progress(
         watched: body.watched,
         client_updated_at: body.client_updated_at,
         provider_id: body.provider_id,
+        base_updated_at: body.base_updated_at,
     };
     let Some(result) =
         progress::put_progress_favorite_only(&state.pool, context.user_id, input).await?

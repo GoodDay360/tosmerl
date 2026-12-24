@@ -19,6 +19,8 @@ export interface ProgressPayload extends ProgressKey {
 export interface ProgressSaveResult {
   applied?: boolean
   progress?: ProgressView
+  /** The save was dropped because newer progress exists on the server. */
+  cancelled?: boolean
 }
 
 export interface ProgressTrackerOptions {
@@ -165,7 +167,7 @@ export class ProgressTracker {
   }
 
   private async flush(keepalive: boolean, force = false): Promise<void> {
-    if (!this.enabled || this.suspended) return
+    if (!this.enabled || this.suspended || this.destroyed) return
     const payload = this.buildPayload()
     if (!payload) return
     const signature = `${payload.position_seconds}|${payload.duration_seconds}|${payload.watched}`
@@ -177,8 +179,11 @@ export class ProgressTracker {
     }
     this.saving = true
     this.lastSavedSignature = signature
+    let cancelled = false
     try {
-      await this.opts.save(payload, { keepalive })
+      const result = await this.opts.save(payload, { keepalive })
+      cancelled = Boolean(result?.cancelled)
+      if (cancelled) this.lastSavedSignature = null
     } catch {
       // Keep lastSavedSignature cleared so the next cadence/flush retries the latest value.
       this.lastSavedSignature = null
@@ -188,7 +193,7 @@ export class ProgressTracker {
         const keepaliveNext = this.pendingKeepalive || this.destroyed
         this.pending = false
         this.pendingKeepalive = false
-        void this.flush(keepaliveNext, true)
+        if (!cancelled && !this.destroyed) void this.flush(keepaliveNext, true)
       }
     }
   }

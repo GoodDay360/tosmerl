@@ -113,6 +113,7 @@ export default function WatchPage() {
   let progressSyncPromise: Promise<void> | null = null
   let progressSyncQueued = false
   let syncedProgressStamp = 0
+  let syncedProgressAt: string | null = null
   let wakeCheckTimer: ReturnType<typeof setInterval> | null = null
   let lastWakeTick = 0
   let resumeHoldTarget = 0
@@ -130,8 +131,11 @@ export default function WatchPage() {
   }
 
   function noteSyncedProgress(progress: ProgressView | null | undefined): void {
+    if (!progress) return
     const stamp = progressStamp(progress)
-    if (stamp > syncedProgressStamp) syncedProgressStamp = stamp
+    if (stamp < syncedProgressStamp) return
+    syncedProgressStamp = stamp
+    syncedProgressAt = progress.updated_at ?? progress.client_updated_at ?? syncedProgressAt
   }
 
   function clearResumeHold(): void {
@@ -299,6 +303,10 @@ export default function WatchPage() {
       providerId: source.provider_id,
       capabilities: caps,
       save: async (payload: ProgressPayload, options: { keepalive: boolean }) => {
+        // Send the last server revision this client saw. The server skips the
+        // write and returns newer progress (possibly another episode) if
+        // another device has moved on, so a single request both saves and
+        // reconciles.
         const result = await apiFetch<{ applied?: boolean; progress?: ProgressView | null }>('/progress', {
           method: 'PUT',
           body: {
@@ -311,12 +319,18 @@ export default function WatchPage() {
             watched: payload.watched,
             provider_id: payload.provider_id,
             client_updated_at: payload.client_updated_at,
+            base_updated_at: syncedProgressAt ?? '1970-01-01T00:00:00.000Z',
           },
           keepalive: options.keepalive,
         })
-        if (result?.progress) {
-          if (result.applied === false) queueMicrotask(() => requestProgressSync())
-          else noteSyncedProgress(result.progress)
+        if (result?.progress && result.applied === false) {
+          const remote = result.progress
+          if (remote.title_ref === payload.titleRef && progressStamp(remote) > syncedProgressStamp) {
+            await applyRemoteProgress(remote)
+            return { applied: false, progress: remote, cancelled: true }
+          }
+        } else if (result?.progress) {
+          noteSyncedProgress(result.progress)
         }
         return result ? { applied: result.applied, progress: result.progress ?? undefined } : undefined
       },
@@ -618,6 +632,7 @@ export default function WatchPage() {
     switchSeq += 1
     progressSyncSeq += 1
     syncedProgressStamp = 0
+    syncedProgressAt = null
     destroyTracker()
     clearResumeHold()
     setError('')
@@ -626,9 +641,15 @@ export default function WatchPage() {
     setLatestDuration(0)
     setWatchedLocally(false)
     try {
-      const progressResult = await findProgressForEpisode(titleRef(), type(), season(), episode())
+      const [progressResult, latestResult] = await Promise.all([
+        findProgressForEpisode(titleRef(), type(), season(), episode()),
+        findLatestProgressForTitle(titleRef(), type()),
+      ])
       if (seq !== episodeSeq) return
+      // Baseline the title's latest server revision so an explicit episode
+      // switch is treated as user intent rather than a stale write.
       noteSyncedProgress(progressResult)
+      if (latestResult?.title_ref === titleRef()) noteSyncedProgress(latestResult)
       setInitialProgress(progressResult)
       await loadResolve()
       if (seq !== episodeSeq) return
@@ -644,6 +665,7 @@ export default function WatchPage() {
     switchSeq += 1
     progressSyncSeq += 1
     syncedProgressStamp = 0
+    syncedProgressAt = null
     destroyTracker()
     clearResumeHold()
     playerPointerInside = false
@@ -661,13 +683,15 @@ export default function WatchPage() {
     setLatestDuration(0)
     setWatchedLocally(false)
     try {
-      const [detailResult, progressResult] = await Promise.all([
+      const [detailResult, progressResult, latestResult] = await Promise.all([
         api.get<TitleDetail>(`/titles/${type()}/${encodeURIComponent(simklId())}`),
         findProgressForEpisode(titleRef(), type(), season(), episode()),
+        findLatestProgressForTitle(titleRef(), type()),
         ensureProviderRegistry(),
       ])
       setDetail(detailResult)
       noteSyncedProgress(progressResult)
+      if (latestResult?.title_ref === titleRef()) noteSyncedProgress(latestResult)
       setInitialProgress(progressResult)
       document.title = `${detailResult.title} | TosMerl`
       if (isSeries()) {
