@@ -1,5 +1,5 @@
 {
-  "version": 13,
+  "version": 15,
   "providers": {
     "framextv": {
       "title": "frameXTV",
@@ -444,10 +444,10 @@
     "anixo": {
       "title": "Anixo",
       "id_type": {
-        "anime": "anilist"
+        "anime": "mal"
       },
       "url_schema": {
-        "anime": "https://anixo.buzz/embed/ani/{id}/{episode}?track={audio}&autoSkipIntro=1&autoSkipOutro=1&t={start_at}"
+        "anime": "https://anixo.buzz/embed/mal/{id}/{episode}?track={audio}&autoSkipIntro=1&autoSkipOutro=1&t={start_at}"
       },
       "capabilities": {
         "progress": true,
@@ -508,6 +508,77 @@
               "event": "pause"
             }
           },
+          "seek": {
+            "message": {
+              "event": "seek"
+            },
+            "value_field": "time"
+          }
+        }
+      }
+    },
+    "megaplay": {
+      "title": "MegaPlay",
+      "id_type": {
+        "anime": "mal"
+      },
+      "url_schema": {
+        "anime": "https://megaplay.buzz/stream/mal/{id}/{episode}/{audio}?time={start_at}"
+      },
+      "capabilities": {
+        "progress": true,
+        "seek": true,
+        "resume": true,
+        "subtitles": true
+      },
+      "external_audio_switch": true,
+      "priority": 19,
+      "postmessage": {
+        "event_fields": [
+          "event",
+          "type"
+        ],
+        "rules": [
+          {
+            "event": "PLAYER_READY",
+            "emit": "ready"
+          },
+          {
+            "event": "time",
+            "emit": "time",
+            "position": [
+              "time",
+              "currentTime"
+            ],
+            "duration": [
+              "duration"
+            ]
+          },
+          {
+            "event": "watching-log",
+            "emit": "time",
+            "position": [
+              "currentTime",
+              "time"
+            ],
+            "duration": [
+              "duration"
+            ]
+          },
+          {
+            "event": "complete",
+            "emit": "ended",
+            "duration": [
+              "duration"
+            ]
+          },
+          {
+            "event": "error",
+            "emit": "error",
+            "message_field": "message"
+          }
+        ],
+        "commands": {
           "seek": {
             "message": {
               "event": "seek"

@@ -350,7 +350,7 @@ describe('postMessage verification and provider parsing', () => {
   })
 
 
-  it('parses migrated catalog rules for frameXTV, AniSrc, BingeAPI, VidCloud and Anixo', () => {
+  it('parses migrated catalog rules for frameXTV, AniSrc, BingeAPI, VidCloud, Anixo and MegaPlay', () => {
     const catalogPath = [resolve(process.cwd(), '../providers.json'), resolve(process.cwd(), 'providers.json')]
       .find((candidate) => existsSync(candidate))
     expect(catalogPath).toBeTruthy()
@@ -374,6 +374,7 @@ describe('postMessage verification and provider parsing', () => {
       bingeapi: 'https://bingeapi.st',
       vidcloud: 'https://vidcloud.sbs',
       anixo: 'https://anixo.buzz',
+      megaplay: 'https://megaplay.buzz',
     }
     const parseFor = (id: string, origin: string, state: AdapterParseState) => (data: unknown) =>
       parseProviderMessage(
@@ -566,6 +567,52 @@ describe('postMessage verification and provider parsing', () => {
       expect(anixoSent).toEqual([{ event: 'play' }, { event: 'pause' }, { event: 'seek', time: 90 }])
       expect(anixoAdapter.capabilities.seek).toBe(true)
       expect(anixoAdapter.externalAudioSwitch).toBe(true)
+
+      const megaplayState: AdapterParseState = {}
+      const megaplay = parseFor('megaplay', origins.megaplay, megaplayState)
+      expect(megaplay(JSON.stringify({ event: 'PLAYER_READY' }))).toEqual({ type: 'ready' })
+      expect(
+        megaplay(JSON.stringify({ channel: 'megacloud', event: 'time', time: 30, duration: 600, percent: 5 })),
+      ).toEqual({ type: 'player', event: { event: 'time', position: 30, duration: 600 } })
+      expect(megaplay({ type: 'watching-log', currentTime: 31, duration: 600 })).toEqual({
+        type: 'player',
+        event: { event: 'time', position: 31, duration: 600 },
+      })
+      expect(megaplay(JSON.stringify({ channel: 'megacloud', event: 'complete' }))).toEqual({
+        type: 'player',
+        event: { event: 'ended', position: 600, duration: 600 },
+      })
+      expect(megaplay(JSON.stringify({ channel: 'megacloud', event: 'error' }))).toEqual({
+        type: 'error',
+        message: '',
+      })
+      expect(
+        parseProviderMessage(
+          'megaplay',
+          {
+            origin: 'https://evil.example',
+            source: iframeWindow,
+            data: JSON.stringify({ channel: 'megacloud', event: 'time', time: 1, duration: 10 }),
+          },
+          iframeWindow,
+          [origins.megaplay],
+          megaplayState,
+        ),
+      ).toBeNull()
+
+      const megaplayAdapter = getAdapter('megaplay')!
+      const megaplaySent: unknown[] = []
+      const megaplayWindow = {
+        postMessage: (message: unknown) => {
+          megaplaySent.push(message)
+        },
+      }
+      expect(
+        sendProviderCommand('megaplay', megaplayWindow as unknown as Window, { name: 'seek', payload: { time: 90 } }),
+      ).toBe(true)
+      expect(megaplaySent).toEqual([{ event: 'seek', time: 90 }])
+      expect(megaplayAdapter.capabilities.seek).toBe(true)
+      expect(megaplayAdapter.externalAudioSwitch).toBe(true)
       expect(vidcloudAdapter.capabilities.seek).toBe(true)
       expect(vidcloudAdapter.externalAudioSwitch).toBe(true)
     } finally {
