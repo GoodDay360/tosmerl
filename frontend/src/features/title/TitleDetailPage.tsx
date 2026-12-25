@@ -576,10 +576,11 @@ export default function TitleDetailPage() {
                             color={movieWatched() ? 'success' : undefined}
                             prependIcon={movieWatched() ? mdiCheckCircle : mdiCheckCircleOutline}
                             loading={slotBusy(null, null)}
+                            aria-label={movieWatched() ? t('watch.markAsUnwatched') : t('watch.markAsWatched')}
                             aria-pressed={movieWatched()}
                             onClick={() => void toggleWatched(null, null, !movieWatched())}
                           >
-                            {movieWatched() ? t('watch.markAsUnwatched') : t('watch.markAsWatched')}
+                            {movieWatched() ? t('title.watched') : t('watch.notWatched')}
                           </Button>
                         </Show>
 

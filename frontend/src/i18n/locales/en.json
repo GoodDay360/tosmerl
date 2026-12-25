@@ -238,6 +238,7 @@
     "allProvidersFailed": "No provider could load this title.",
     "markAsWatched": "Mark as watched",
     "markAsUnwatched": "Mark as unwatched",
+    "notWatched": "Not watched",
     "watchedMarked": "Marked as watched.",
     "unwatchedMarked": "Marked as unwatched.",
     "favoriteFirst": "Add this title to favorites to save watch progress.",

@@ -1,6 +1,13 @@
 import { For, Show, Switch, Match, createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js'
 import { useLocation, useNavigate, useParams } from '@solidjs/router'
-import { mdiArrowLeft, mdiCheckCircle, mdiChevronLeft, mdiChevronRight, mdiFilmstrip } from '@mdi/js'
+import {
+  mdiArrowLeft,
+  mdiCheckCircle,
+  mdiCheckCircleOutline,
+  mdiChevronLeft,
+  mdiChevronRight,
+  mdiFilmstrip,
+} from '@mdi/js'
 import { useTypedI18n } from '@/i18n'
 import { api, apiFetch } from '@/lib/http'
 import { translateError } from '@/lib/errors'
@@ -904,16 +911,17 @@ export default function WatchPage() {
                         <div class="d-flex flex-wrap align-center ga-2">
                           <Show when={activeSource()}>
                             <Button
-                              color={watchedLocally() ? 'default' : 'primary'}
+                              color={watchedLocally() ? 'success' : 'default'}
                               variant="tonal"
                               size="small"
                               rounded="pill"
                               loading={markBusy()}
-                              prependIcon={mdiCheckCircle}
+                              prependIcon={watchedLocally() ? mdiCheckCircle : mdiCheckCircleOutline}
+                              aria-label={watchedLocally() ? t('watch.markAsUnwatched') : t('watch.markAsWatched')}
                               aria-pressed={watchedLocally()}
                               onClick={() => void toggleWatched()}
                             >
-                              {watchedLocally() ? t('watch.markAsUnwatched') : t('watch.markAsWatched')}
+                              {watchedLocally() ? t('title.watched') : t('watch.notWatched')}
                             </Button>
                           </Show>
                         </div>

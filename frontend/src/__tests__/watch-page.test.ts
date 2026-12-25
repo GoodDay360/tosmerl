@@ -147,7 +147,7 @@ describe('WatchPage manual watched toggle', () => {
     const findToggle = (label: string) =>
       [...view.container.querySelectorAll('button')].find((button) => button.textContent?.includes(label)) as
         HTMLButtonElement | undefined
-    const markButton = findToggle('Mark as watched')
+    const markButton = findToggle('Not watched')
     expect(markButton).toBeTruthy()
     fireEvent.click(markButton!)
     await flushPromises()
@@ -165,7 +165,7 @@ describe('WatchPage manual watched toggle', () => {
       }),
     )
 
-    const unmarkButton = findToggle('Mark as unwatched')
+    const unmarkButton = findToggle('Watched')
     expect(unmarkButton).toBeTruthy()
     fireEvent.click(unmarkButton!)
     await flushPromises()
@@ -182,7 +182,8 @@ describe('WatchPage manual watched toggle', () => {
         }),
       }),
     )
-    expect(findToggle('Mark as watched')).toBeTruthy()
+    expect(findToggle('Not watched')).toBeTruthy()
+    expect(findToggle('Not watched')?.getAttribute('aria-label')).toBe('Mark as watched')
     view.unmount()
   })
 })
