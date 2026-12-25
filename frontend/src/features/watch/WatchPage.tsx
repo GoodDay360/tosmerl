@@ -937,12 +937,6 @@ export default function WatchPage() {
                           {t('watch.resumeUnsupported')}
                         </Alert>
                       </Show>
-                      <Show when={watchedLocally()}>
-                        <div class="d-flex align-center ga-2 text-caption text-medium-emphasis">
-                          <Icon icon={mdiCheckCircle} size={16} color="success" />
-                          {t('title.watched')}
-                        </div>
-                      </Show>
                     </div>
                   </Show>
 
