@@ -250,7 +250,7 @@ export default function ProviderPlayer(props: ProviderPlayerProps) {
           <iframe
             ref={iframeRef}
             src={url}
-            title={iframeTitle()}
+            aria-label={iframeTitle()}
             class="fx-player-iframe w-full h-full border-0 d-block"
             allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
             referrerpolicy="strict-origin-when-cross-origin"
