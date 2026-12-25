@@ -119,6 +119,7 @@ export default function WatchPage() {
   let resumeHoldTarget = 0
   let resumeHoldTimer: ReturnType<typeof setTimeout> | null = null
   let audioSwitchTimer: ReturnType<typeof setTimeout> | null = null
+  let manualUnwatchPosition: number | null = null
   let playerPointerInside = false
   let audioSwitchFocused = false
   const RESUME_HOLD_TIMEOUT_MS = 30_000
@@ -387,6 +388,16 @@ export default function WatchPage() {
   }
 
   function onPlayerEvent(event: PlayerEvent): void {
+    if (manualUnwatchPosition !== null) {
+      const atSameEnd =
+        event.event !== 'ended' &&
+        event.duration > 0 &&
+        event.position / event.duration >= 0.9 &&
+        Math.abs(event.position - manualUnwatchPosition) <= 1
+      if (atSameEnd) return
+      manualUnwatchPosition = null
+      tracker?.resume()
+    }
     if (resumeHoldTarget > 0) {
       if (isResumePositionReached(event.position, resumeHoldTarget, event.duration) || event.event === 'ended') {
         clearResumeHold()
@@ -538,12 +549,14 @@ export default function WatchPage() {
     trySelectInitial()
   }
 
-  async function markWatched(): Promise<void> {
+  async function toggleWatched(): Promise<void> {
     if (markBusy()) return
     setMarkBusy(true)
     try {
-      const position = latestPosition() > 0 ? latestPosition() : (initialProgress()?.position_seconds ?? null)
-      const duration = latestDuration() > 0 ? latestDuration() : (initialProgress()?.duration_seconds ?? null)
+      const next = !watchedLocally()
+      const existing = initialProgress()
+      const currentPosition = latestPosition() > 0 ? latestPosition() : (existing?.position_seconds ?? null)
+      const currentDuration = latestDuration() > 0 ? latestDuration() : (existing?.duration_seconds ?? null)
       const result = await apiFetch<{ applied?: boolean; progress?: ProgressView | null }>('/progress', {
         method: 'PUT',
         body: {
@@ -551,16 +564,32 @@ export default function WatchPage() {
           type: type(),
           season: season(),
           episode: episode(),
-          position_seconds: position,
-          duration_seconds: duration,
-          watched: true,
+          position_seconds: next ? currentPosition : 0,
+          duration_seconds: next ? currentDuration : null,
+          watched: next,
           provider_id: selectedProviderId(),
           client_updated_at: new Date().toISOString(),
         },
       })
-      if (result?.progress) noteSyncedProgress(result.progress)
-      setWatchedLocally(true)
-      ui.notify(t('watch.watchedMarked'), 'success')
+      if (!result?.progress) {
+        ui.notify(t('watch.favoriteFirst'), 'error')
+        return
+      }
+      noteSyncedProgress(result.progress)
+      setInitialProgress(result.progress)
+      setWatchedLocally(next)
+      if (!next) {
+        manualUnwatchPosition = currentPosition ?? 0
+        setLatestPosition(0)
+        setLatestDuration(0)
+        setResumePosition(0)
+        clearResumeHold()
+        tracker?.suspend()
+      } else {
+        manualUnwatchPosition = null
+        tracker?.resume()
+      }
+      ui.notify(next ? t('watch.watchedMarked') : t('watch.unwatchedMarked'), 'success')
     } catch (err) {
       ui.notify(translateError(t, err), 'error')
     } finally {
@@ -633,6 +662,7 @@ export default function WatchPage() {
     progressSyncSeq += 1
     syncedProgressStamp = 0
     syncedProgressAt = null
+    manualUnwatchPosition = null
     destroyTracker()
     clearResumeHold()
     setError('')
@@ -666,6 +696,7 @@ export default function WatchPage() {
     progressSyncSeq += 1
     syncedProgressStamp = 0
     syncedProgressAt = null
+    manualUnwatchPosition = null
     destroyTracker()
     clearResumeHold()
     playerPointerInside = false
@@ -871,17 +902,18 @@ export default function WatchPage() {
                           </For>
                         </div>
                         <div class="d-flex flex-wrap align-center ga-2">
-                          <Show when={!activeCapabilities().progress && activeSource()}>
+                          <Show when={activeSource()}>
                             <Button
-                              color="primary"
+                              color={watchedLocally() ? 'default' : 'primary'}
                               variant="tonal"
                               size="small"
                               rounded="pill"
                               loading={markBusy()}
                               prependIcon={mdiCheckCircle}
-                              onClick={() => void markWatched()}
+                              aria-pressed={watchedLocally()}
+                              onClick={() => void toggleWatched()}
                             >
-                              {t('watch.markAsWatched')}
+                              {watchedLocally() ? t('watch.markAsUnwatched') : t('watch.markAsWatched')}
                             </Button>
                           </Show>
                         </div>

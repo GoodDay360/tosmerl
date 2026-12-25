@@ -103,6 +103,90 @@ describe('WatchPage audio switch visibility', () => {
   })
 })
 
+describe('WatchPage manual watched toggle', () => {
+  beforeEach(() => {
+    mockedGet.mockReset()
+    mockedFetch.mockReset()
+    resetProviderRegistry()
+  })
+
+  it('toggles the current movie watched and unwatched even when the provider reports progress', async () => {
+    mockAnimePage()
+    mockedFetch
+      .mockResolvedValueOnce({
+        applied: true,
+        progress: {
+          id: 'p1',
+          title_ref: 'simkl:1',
+          type: 'movie',
+          season: null,
+          episode: null,
+          position_seconds: null,
+          duration_seconds: null,
+          watched: true,
+        },
+      })
+      .mockResolvedValueOnce({
+        applied: true,
+        progress: {
+          id: 'p1',
+          title_ref: 'simkl:1',
+          type: 'movie',
+          season: null,
+          episode: null,
+          position_seconds: 0,
+          duration_seconds: null,
+          watched: false,
+        },
+      })
+    const context = createUiContext('mocha', 'en')
+    const view = mountWithApp(() => createComponent(WatchPage, {}), context, { path: '/watch/movie/1' })
+    await flushPromises()
+    await flushPromises()
+
+    const findToggle = (label: string) =>
+      [...view.container.querySelectorAll('button')].find((button) => button.textContent?.includes(label)) as
+        HTMLButtonElement | undefined
+    const markButton = findToggle('Mark as watched')
+    expect(markButton).toBeTruthy()
+    fireEvent.click(markButton!)
+    await flushPromises()
+    expect(mockedFetch).toHaveBeenLastCalledWith(
+      '/progress',
+      expect.objectContaining({
+        method: 'PUT',
+        body: expect.objectContaining({
+          title_ref: 'simkl:1',
+          type: 'movie',
+          season: null,
+          episode: null,
+          watched: true,
+        }),
+      }),
+    )
+
+    const unmarkButton = findToggle('Mark as unwatched')
+    expect(unmarkButton).toBeTruthy()
+    fireEvent.click(unmarkButton!)
+    await flushPromises()
+    expect(mockedFetch).toHaveBeenLastCalledWith(
+      '/progress',
+      expect.objectContaining({
+        method: 'PUT',
+        body: expect.objectContaining({
+          title_ref: 'simkl:1',
+          type: 'movie',
+          watched: false,
+          position_seconds: 0,
+          duration_seconds: null,
+        }),
+      }),
+    )
+    expect(findToggle('Mark as watched')).toBeTruthy()
+    view.unmount()
+  })
+})
+
 function attachFakeContentWindow(iframe: HTMLIFrameElement): { postMessage: ReturnType<typeof vi.fn> } {
   const fakeWindow = { postMessage: vi.fn() }
   Object.defineProperty(iframe, 'contentWindow', { value: fakeWindow, configurable: true })

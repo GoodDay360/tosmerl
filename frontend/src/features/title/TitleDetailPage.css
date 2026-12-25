@@ -243,6 +243,11 @@ html[lang='km'] .fx-detail-overview {
   .fx-episode-play.fx-btn {
     display: none;
   }
+  .fx-episode-watched.fx-btn {
+    width: 32px !important;
+    height: 32px !important;
+    min-width: 32px !important;
+  }
   .fx-episode-thumb {
     width: 80px;
   }
@@ -254,6 +259,17 @@ html[lang='km'] .fx-detail-overview {
   height: 40px;
   min-width: 40px;
   border-radius: 9999px;
+}
+.fx-episode-watched.fx-btn {
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  border-radius: 9999px;
+}
+.fx-hero-quiet-btn.fx-btn[data-color='success'] {
+  color: rgb(var(--v-theme-success));
+  opacity: 1;
 }
 .fx-episode-play .fx-icon,
 .fx-episode-play .fx-icon path {

@@ -152,8 +152,9 @@ gets just `server_time`. Scopes are independent: write does not imply read. Miss
 - Progress is keyed by `(user, title_ref, season, episode)`, independent of playback provider. For
   `movie`, omit `season` and `episode`. For `tv` and `anime`, `season` is `0..9999` (0 = specials)
   and `episode` is `1..99999`. Position is in seconds (`>= 0`); duration is `> 0` or null when
-  unknown. Watched is true when explicitly `watched: true` or when a known duration gives
-  `position_seconds / duration_seconds >= 0.9`; explicit false does not override the 90% rule.
+  unknown. Watched is `true` when explicitly `watched: true`, `false` when explicitly `watched: false`
+  (manual unwatch), and otherwise `true` when a known duration gives
+  `position_seconds / duration_seconds >= 0.9`.
 - Progress writes include client `client_updated_at`. A timestamp more than 5 minutes in the future
   is rejected 422 `CLIENT_TIMESTAMP_FUTURE`. An update older than the stored accepted client
   timestamp is ignored and returns 200 with `applied: false` and the current record. Server

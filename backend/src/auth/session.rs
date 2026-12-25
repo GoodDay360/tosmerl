@@ -10,6 +10,10 @@ use crate::{
 
 pub const SESSION_COOKIE: &str = "tosmerl_session";
 pub const PREAUTH_COOKIE: &str = "tosmerl_preauth";
+/// Header fallbacks used when third-party cookies are blocked (for example
+/// Safari on iOS with a frontend and API on different sites).
+pub const SESSION_TOKEN_HEADER: &str = "x-session-token";
+pub const PREAUTH_TOKEN_HEADER: &str = "x-preauth-token";
 pub const SESSION_MAX_AGE_SECONDS: i64 = 2_592_000; // 30 days
 /// Renew an active session once it has less than this much lifetime left, so
 /// signing in really lasts 30 days from the most recent activity.
@@ -72,6 +76,39 @@ pub fn single_header<'a>(headers: &'a HeaderMap, name: &'static str) -> Option<&
         return None;
     }
     first.to_str().ok()
+}
+
+fn header_token(headers: &HeaderMap, name: &'static str) -> Option<String> {
+    let value = single_header(headers, name)?.trim();
+    if value.is_empty() {
+        None
+    } else {
+        Some(value.to_string())
+    }
+}
+
+fn push_unique_token(tokens: &mut Vec<String>, token: Option<String>) {
+    if let Some(token) = token {
+        if !tokens.iter().any(|existing| existing == &token) {
+            tokens.push(token);
+        }
+    }
+}
+
+/// Session tokens carried by the request, cookie first then header fallback.
+pub fn request_session_tokens(headers: &HeaderMap) -> Vec<String> {
+    let mut tokens = Vec::new();
+    push_unique_token(&mut tokens, parse_cookie(headers, SESSION_COOKIE));
+    push_unique_token(&mut tokens, header_token(headers, SESSION_TOKEN_HEADER));
+    tokens
+}
+
+/// Pre-auth tokens carried by the request, cookie first then header fallback.
+pub fn request_preauth_tokens(headers: &HeaderMap) -> Vec<String> {
+    let mut tokens = Vec::new();
+    push_unique_token(&mut tokens, parse_cookie(headers, PREAUTH_COOKIE));
+    push_unique_token(&mut tokens, header_token(headers, PREAUTH_TOKEN_HEADER));
+    tokens
 }
 
 pub fn session_cookie(token: &str, secure: bool, same_site: &str) -> String {

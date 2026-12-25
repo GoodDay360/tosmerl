@@ -1,20 +1,26 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { api } from '@/lib/http'
+import { api, apiFetch } from '@/lib/http'
 import {
   adminMappingProviders,
   findProgressForEpisode,
   hasProgressSlot,
+  listProgressForTitle,
   matchProgressForEpisode,
+  matchProgressForSlot,
   progressQuery,
+  progressSlotKey,
+  setProgressWatched,
   sortEpisodes,
 } from '@/lib/endpoints'
 import type { AdminProvider, Episode, ProgressView } from '@/lib/types'
 
 vi.mock('@/lib/http', () => ({
   api: { get: vi.fn() },
+  apiFetch: vi.fn(),
 }))
 
 const mockedGet = vi.mocked(api.get)
+const mockedFetch = vi.mocked(apiFetch)
 
 function pv(overrides: Partial<ProgressView> = {}): ProgressView {
   return {
@@ -72,6 +78,94 @@ describe('progress lookup', () => {
     expect(matchProgressForEpisode([movie], 'simkl:1', 'movie')).toEqual(movie)
     const special = pv({ season: 0, episode: 1 })
     expect(matchProgressForEpisode([special], 'simkl:1', 'tv', 0, 1)).toEqual(special)
+    expect(progressSlotKey(null, null)).toBe(':')
+    expect(progressSlotKey(0, 1)).toBe('0:1')
+    expect(matchProgressForSlot([movie], 'simkl:1', 'movie', null, null)).toEqual(movie)
+    expect(matchProgressForSlot([special], 'simkl:1', 'tv', 0, 1)).toEqual(special)
+  })
+})
+
+describe('manual watched progress', () => {
+  beforeEach(() => {
+    mockedGet.mockReset()
+    mockedFetch.mockReset()
+  })
+
+  it('lists every progress page for one title and ignores other titles', async () => {
+    const first = Array.from({ length: 100 }, (_, i) => pv({ id: `p${i}`, episode: i + 1, title_ref: 'simkl:1' }))
+    const second = [pv({ id: 'p100', episode: 101, title_ref: 'simkl:1' }), pv({ id: 'other', title_ref: 'simkl:2' })]
+    mockedGet
+      .mockResolvedValueOnce({ items: first, page: 1, limit: 100, has_more: true })
+      .mockResolvedValueOnce({ items: second, page: 2, limit: 100, has_more: false })
+
+    const items = await listProgressForTitle('simkl:1', 'tv')
+    expect(items).toHaveLength(101)
+    expect(items.every((item) => item.title_ref === 'simkl:1')).toBe(true)
+    expect(mockedGet).toHaveBeenCalledTimes(2)
+  })
+
+  it('marks watched preserving position and resets position when unmarking', async () => {
+    const existing = pv({ position_seconds: 40, duration_seconds: 100, watched: false })
+    const watched = pv({ position_seconds: 40, duration_seconds: 100, watched: true })
+    mockedFetch.mockResolvedValueOnce({ applied: true, progress: watched })
+    const marked = await setProgressWatched({
+      titleRef: 'simkl:1',
+      type: 'tv',
+      season: 1,
+      episode: 1,
+      watched: true,
+      existing,
+    })
+    expect(marked).toEqual(watched)
+    expect(mockedFetch).toHaveBeenLastCalledWith(
+      '/progress',
+      expect.objectContaining({
+        method: 'PUT',
+        body: expect.objectContaining({
+          title_ref: 'simkl:1',
+          type: 'tv',
+          season: 1,
+          episode: 1,
+          position_seconds: 40,
+          duration_seconds: 100,
+          watched: true,
+        }),
+      }),
+    )
+
+    const unwatched = pv({ position_seconds: 0, duration_seconds: null, watched: false })
+    mockedFetch.mockResolvedValueOnce({ applied: true, progress: unwatched })
+    const result = await setProgressWatched({
+      titleRef: 'simkl:1',
+      type: 'tv',
+      season: 1,
+      episode: 1,
+      watched: false,
+      existing: watched,
+    })
+    expect(result).toEqual(unwatched)
+    expect(mockedFetch).toHaveBeenLastCalledWith(
+      '/progress',
+      expect.objectContaining({
+        method: 'PUT',
+        body: expect.objectContaining({
+          position_seconds: 0,
+          duration_seconds: null,
+          watched: false,
+        }),
+      }),
+    )
+  })
+
+  it('returns null when the website rejects progress for an unfavorited title', async () => {
+    mockedFetch.mockResolvedValueOnce({ applied: false, progress: null })
+    await expect(
+      setProgressWatched({
+        titleRef: 'simkl:1',
+        type: 'movie',
+        watched: true,
+      }),
+    ).resolves.toBeNull()
   })
 })
 

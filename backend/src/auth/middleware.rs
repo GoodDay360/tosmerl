@@ -9,8 +9,8 @@ use uuid::Uuid;
 
 use crate::{
     auth::session::{
-        append_set_cookie, authenticate_session, cookie_same_site_for, parse_cookie,
-        renewed_session_cookie, secure_cookie_for, single_header, SESSION_COOKIE,
+        append_set_cookie, authenticate_session, cookie_same_site_for, renewed_session_cookie,
+        request_session_tokens, secure_cookie_for, single_header,
     },
     crypto::constant_time_eq,
     error::ApiError,
@@ -56,32 +56,44 @@ pub fn verify_csrf(headers: &HeaderMap, expected: &str) -> Result<(), ApiError> 
     }
 }
 
+pub async fn authenticate_request_with_token(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<(AuthContext, String), ApiError> {
+    for raw_token in request_session_tokens(headers) {
+        let session = authenticate_session(&state.pool, &raw_token)
+            .await
+            .map_err(ApiError::internal)?;
+        let Some(session) = session else {
+            continue;
+        };
+        return Ok((
+            AuthContext {
+                session_id: session.session_id,
+                user_id: session.user_id,
+                username: session.username,
+                role: session.role,
+                api_access_enabled: session.api_access_enabled,
+                locale: session.locale,
+                theme: session.theme,
+                accent: session.accent,
+                must_change_password: session.must_change_password,
+                csrf_token: session.csrf_token,
+                session_expires_at: session.expires_at,
+            },
+            raw_token,
+        ));
+    }
+    Err(ApiError::auth_required())
+}
+
 pub async fn authenticate_request(
     state: &AppState,
     headers: &HeaderMap,
 ) -> Result<AuthContext, ApiError> {
-    let Some(raw_token) = parse_cookie(headers, SESSION_COOKIE) else {
-        return Err(ApiError::auth_required());
-    };
-    let session = authenticate_session(&state.pool, &raw_token)
+    authenticate_request_with_token(state, headers)
         .await
-        .map_err(ApiError::internal)?;
-    let Some(session) = session else {
-        return Err(ApiError::auth_required());
-    };
-    Ok(AuthContext {
-        session_id: session.session_id,
-        user_id: session.user_id,
-        username: session.username,
-        role: session.role,
-        api_access_enabled: session.api_access_enabled,
-        locale: session.locale,
-        theme: session.theme,
-        accent: session.accent,
-        must_change_password: session.must_change_password,
-        csrf_token: session.csrf_token,
-        session_expires_at: session.expires_at,
-    })
+        .map(|(context, _)| context)
 }
 
 async fn renew_cookie_for_read(
@@ -109,10 +121,11 @@ pub async fn require_session(
     mut request: Request,
     next: Next,
 ) -> Response {
-    let context = match authenticate_request(&state, request.headers()).await {
-        Ok(context) => context,
-        Err(error) => return error.into_response(),
-    };
+    let (context, raw_token) =
+        match authenticate_request_with_token(&state, request.headers()).await {
+            Ok(value) => value,
+            Err(error) => return error.into_response(),
+        };
 
     if is_unsafe_method(request.method()) {
         if let Err(error) = verify_csrf(request.headers(), &context.csrf_token) {
@@ -124,7 +137,7 @@ pub async fn require_session(
         &state,
         is_unsafe_method(request.method()),
         context.session_id,
-        parse_cookie(request.headers(), SESSION_COOKIE),
+        Some(raw_token),
     )
     .await;
     request.extensions_mut().insert(context);
@@ -140,10 +153,11 @@ pub async fn require_ready_session(
     mut request: Request,
     next: Next,
 ) -> Response {
-    let context = match authenticate_request(&state, request.headers()).await {
-        Ok(context) => context,
-        Err(error) => return error.into_response(),
-    };
+    let (context, raw_token) =
+        match authenticate_request_with_token(&state, request.headers()).await {
+            Ok(value) => value,
+            Err(error) => return error.into_response(),
+        };
 
     if context.must_change_password {
         return ApiError::new(
@@ -164,7 +178,7 @@ pub async fn require_ready_session(
         &state,
         is_unsafe_method(request.method()),
         context.session_id,
-        parse_cookie(request.headers(), SESSION_COOKIE),
+        Some(raw_token),
     )
     .await;
     request.extensions_mut().insert(context);

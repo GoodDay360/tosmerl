@@ -33,6 +33,8 @@ export interface SessionResponse {
   authenticated: boolean
   user?: User
   csrf_token?: string
+  /** Present for cross-origin logins when cookies may be blocked. */
+  session_token?: string
   must_change_password?: boolean
 }
 
@@ -44,6 +46,8 @@ export interface CsrfResponse {
 export interface LoginResponse {
   user: User
   csrf_token: string
+  /** Present for cross-origin logins when cookies may be blocked. */
+  session_token?: string
   must_change_password: boolean
 }
 

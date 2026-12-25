@@ -1,6 +1,6 @@
 //! Watch progress keyed by `(user_id, title_id, season, episode)`, independent
 //! of provider. Client timestamps protect against late updates; watched is
-//! computed at 90% of a known duration or when explicitly marked true.
+//! computed at 90% of a known duration unless the client explicitly sets it.
 
 use chrono::{DateTime, Duration, Utc};
 use serde_json::{json, Value};
@@ -165,18 +165,20 @@ async fn lock_user(conn: &mut PgConnection, user_id: Uuid) -> Result<(), Service
     Ok(())
 }
 
-/// Watched is true when explicitly true or when the position reaches 90% of a
-/// known positive duration. Explicit false does not override the 90% rule.
+/// Watched is true when explicitly true, false when explicitly false (manual
+/// unwatch), and otherwise true at 90% of a known positive duration.
 pub fn compute_watched(
     position_seconds: Option<f64>,
     duration_seconds: Option<f64>,
     explicit: Option<bool>,
 ) -> bool {
-    let at_threshold = match (position_seconds, duration_seconds) {
+    if let Some(watched) = explicit {
+        return watched;
+    }
+    match (position_seconds, duration_seconds) {
         (Some(position), Some(duration)) if duration > 0.0 => position / duration >= WATCHED_RATIO,
         _ => false,
-    };
-    explicit.unwrap_or(false) || at_threshold
+    }
 }
 
 struct ValidatedProgress {

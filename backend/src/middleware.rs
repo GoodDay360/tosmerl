@@ -160,7 +160,7 @@ fn add_website_cors_headers(headers: &mut HeaderMap, allowed_origin: &str) {
     set_header(
         headers,
         "access-control-allow-headers",
-        "Content-Type, X-CSRF-Token".to_string(),
+        "Content-Type, X-CSRF-Token, X-Session-Token, X-Preauth-Token".to_string(),
     );
     set_header(
         headers,

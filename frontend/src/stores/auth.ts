@@ -1,5 +1,6 @@
 import { createStore } from 'solid-js/store'
 import { api, refreshCsrf } from '@/lib/http'
+import { clearAuthTokens, setSessionToken } from '@/lib/authTokens'
 import { clearCsrfToken, setCsrfToken } from '@/lib/csrf'
 import type { LoginResponse, SessionResponse, User } from '@/lib/types'
 
@@ -59,21 +60,28 @@ function persistCurrentUser(): void {
   cacheUser(state.user)
 }
 
-function applySession(payload: { user?: User; csrf_token?: string; must_change_password?: boolean }): void {
+function applySession(payload: {
+  user?: User
+  csrf_token?: string
+  session_token?: string
+  must_change_password?: boolean
+}): void {
   const mustChange = Boolean(payload.must_change_password ?? payload.user?.must_change_password)
   const user = payload.user ? { ...payload.user, must_change_password: mustChange } : null
+  if (payload.csrf_token) setCsrfToken(payload.csrf_token)
+  if (payload.session_token !== undefined) setSessionToken(payload.session_token)
   setState({
     mustChangePassword: mustChange,
     apiAccessEnabled: Boolean(payload.user?.api_access_enabled),
     user,
   })
-  if (payload.csrf_token) setCsrfToken(payload.csrf_token)
   persistCurrentUser()
 }
 
 function clear(): void {
   setState({ user: null, mustChangePassword: false, apiAccessEnabled: false })
   clearCsrfToken()
+  clearAuthTokens()
   cacheUser(null)
 }
 
@@ -156,11 +164,12 @@ async function logout(): Promise<void> {
 }
 
 async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
-  const response = await api.put<{ csrf_token: string }>('/user/password', {
+  const response = await api.put<{ csrf_token: string; session_token?: string }>('/user/password', {
     current_password: currentPassword,
     new_password: newPassword,
   })
   if (response?.csrf_token) setCsrfToken(response.csrf_token)
+  if (response?.session_token !== undefined) setSessionToken(response.session_token)
   setState('mustChangePassword', false)
   if (state.user) {
     const updated = { ...state.user, must_change_password: false, password_set: true }

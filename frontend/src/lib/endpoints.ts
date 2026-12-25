@@ -1,4 +1,4 @@
-import { api } from './http'
+import { api, apiFetch } from './http'
 import { runtimeProviderName } from '@/providers/adapters/registry'
 import type { AdminProvider, Episode, MediaType, Paged, ProgressView, TitleDetail } from './types'
 
@@ -37,6 +37,25 @@ export function sortEpisodes(episodes: Episode[]): Episode[] {
   return episodes.slice().sort((a, b) => seasonOrder(a.season) - seasonOrder(b.season) || a.episode - b.episode)
 }
 
+export function progressSlotKey(season?: number | null, episode?: number | null): string {
+  return `${season ?? ''}:${episode ?? ''}`
+}
+
+export function matchProgressForSlot(
+  items: ProgressView[],
+  titleRef: string,
+  type: MediaType,
+  season?: number | null,
+  episode?: number | null,
+): ProgressView | null {
+  const key = progressSlotKey(season, episode)
+  return (
+    items.find(
+      (item) => item.title_ref === titleRef && item.type === type && progressSlotKey(item.season, item.episode) === key,
+    ) ?? null
+  )
+}
+
 export function matchProgressForEpisode(
   items: ProgressView[],
   titleRef: string,
@@ -49,10 +68,59 @@ export function matchProgressForEpisode(
     items.find(
       (item) =>
         item.title_ref === titleRef &&
+        item.type === type &&
         (item.season ?? null) === normalized.season &&
         (item.episode ?? null) === normalized.episode,
     ) ?? null
   )
+}
+
+export async function listProgressForTitle(titleRef: string, type: MediaType): Promise<ProgressView[]> {
+  const items: ProgressView[] = []
+  for (let pageNumber = 1; pageNumber <= 1000; pageNumber++) {
+    const page = await api.get<Paged<ProgressView>>('/progress', {
+      view: 'history',
+      title_ref: titleRef,
+      type,
+      limit: 100,
+      page: pageNumber,
+    })
+    const pageItems = page.items ?? []
+    items.push(...pageItems.filter((item) => item.title_ref === titleRef && item.type === type))
+    if (!page.has_more || !pageItems.length) break
+  }
+  return items
+}
+
+export interface SetWatchedProgressInput {
+  titleRef: string
+  type: MediaType
+  season?: number | null
+  episode?: number | null
+  watched: boolean
+  existing?: ProgressView | null
+}
+
+/**
+ * Manually mark one movie/episode watched or unwatched. Marking unwatched
+ * resets the saved position so the title leaves continue-watching.
+ */
+export async function setProgressWatched(input: SetWatchedProgressInput): Promise<ProgressView | null> {
+  const existing = input.existing ?? null
+  const result = await apiFetch<{ applied?: boolean; progress?: ProgressView | null }>('/progress', {
+    method: 'PUT',
+    body: {
+      title_ref: input.titleRef,
+      type: input.type,
+      season: input.season ?? null,
+      episode: input.episode ?? null,
+      position_seconds: input.watched ? (existing?.position_seconds ?? null) : 0,
+      duration_seconds: input.watched ? (existing?.duration_seconds ?? null) : null,
+      watched: input.watched,
+      client_updated_at: new Date().toISOString(),
+    },
+  })
+  return result?.progress ?? null
 }
 
 export async function findProgressForEpisode(

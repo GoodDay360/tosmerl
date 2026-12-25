@@ -76,8 +76,7 @@ export function decideResume(
   if (!progress || progress.position_seconds === null || progress.position_seconds === undefined) {
     return { shouldResume: false, position: 0, alreadyWatched: false, unsupported: false }
   }
-  const duration = progress.duration_seconds ?? 0
-  const watched = progress.watched || (duration > 0 && progress.position_seconds / duration >= 0.9)
+  const watched = progress.watched
   if (watched) return { shouldResume: false, position: 0, alreadyWatched: true, unsupported: false }
   if (progress.position_seconds <= 0)
     return { shouldResume: false, position: 0, alreadyWatched: false, unsupported: false }

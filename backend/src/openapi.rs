@@ -2331,7 +2331,7 @@ const SPEC_JSON: &str = r#####"
           },
           "watched": {
             "type": "boolean",
-            "description": "Explicit true marks watched; explicit false does not override the 90% rule."
+            "description": "Explicit true or false sets watched manually; when omitted, 90% of a known duration marks watched."
           },
           "client_updated_at": {
             "type": "string",

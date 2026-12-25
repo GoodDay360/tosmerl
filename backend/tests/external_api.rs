@@ -2190,7 +2190,7 @@ async fn progress_contract_timestamps_watched_filters_and_tombstones() {
     assert_eq!(equal_changed["applied"], false);
     assert_eq!(equal_changed["progress"]["position_seconds"], 100.0);
 
-    // 899/1000 is not watched; 900/1000 is watched even with explicit false.
+    // 899/1000 is not watched; 900/1000 is watched when watched is omitted.
     let at_899 = read_json(
         json_call(
             &app,
@@ -2217,7 +2217,7 @@ async fn progress_contract_timestamps_watched_filters_and_tombstones() {
             Some(&token.raw),
             Some(json!({
                 "title_ref": "simkl:600", "type": "tv", "season": 1, "episode": 1,
-                "position_seconds": 900, "duration_seconds": 1000, "watched": false,
+                "position_seconds": 900, "duration_seconds": 1000,
                 "client_updated_at": rfc(base + ChronoDuration::seconds(2))
             })),
         )
@@ -2226,6 +2226,25 @@ async fn progress_contract_timestamps_watched_filters_and_tombstones() {
     .await;
     assert_eq!(at_900["applied"], true);
     assert_eq!(at_900["progress"]["watched"], true);
+
+    // Explicit false overrides the 90% rule (manual unwatch).
+    let unwatch = read_json(
+        json_call(
+            &app,
+            Method::PUT,
+            "/api/v1/progress",
+            Some(&token.raw),
+            Some(json!({
+                "title_ref": "simkl:600", "type": "tv", "season": 1, "episode": 1,
+                "position_seconds": 900, "duration_seconds": 1000, "watched": false,
+                "client_updated_at": rfc(base + ChronoDuration::seconds(3))
+            })),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(unwatch["applied"], true);
+    assert_eq!(unwatch["progress"]["watched"], false);
 
     // Explicit true at position 0 marks watched.
     let explicit = read_json(
@@ -2237,7 +2256,7 @@ async fn progress_contract_timestamps_watched_filters_and_tombstones() {
             Some(json!({
                 "title_ref": "simkl:600", "type": "tv", "season": 1, "episode": 1,
                 "position_seconds": 0, "watched": true,
-                "client_updated_at": rfc(base + ChronoDuration::seconds(3))
+                "client_updated_at": rfc(base + ChronoDuration::seconds(4))
             })),
         )
         .await,

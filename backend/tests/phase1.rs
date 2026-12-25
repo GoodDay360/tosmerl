@@ -316,6 +316,7 @@ async fn website_auth_login_csrf_origin_settings_logout_and_password_flow() {
     assert_eq!(login_body["user"]["username"], username);
     assert_eq!(login_body["user"]["api_access_enabled"], false);
     assert_eq!(login_body["must_change_password"], false);
+    assert!(login_body.get("session_token").is_none());
     let session_cookie = format!("tosmerl_session={session}");
 
     // The pre-auth token was consumed.
@@ -644,6 +645,167 @@ async fn website_auth_login_csrf_origin_settings_logout_and_password_flow() {
     .await;
     assert_eq!(json_body(after_logout).await["authenticated"], false);
     let _ = new_csrf;
+
+    db.cleanup().await;
+}
+
+fn header_request(
+    method: Method,
+    uri: &str,
+    headers: &[(&str, &str)],
+    body: Option<Value>,
+) -> Request<Body> {
+    let mut builder = Request::builder().method(method).uri(uri);
+    for (name, value) in headers {
+        builder = builder.header(*name, *value);
+    }
+    let body = if let Some(body) = body {
+        builder = builder.header(header::CONTENT_TYPE, "application/json");
+        Body::from(serde_json::to_vec(&body).unwrap())
+    } else {
+        Body::empty()
+    };
+    builder.body(body).unwrap()
+}
+
+#[tokio::test]
+async fn cross_origin_login_and_session_work_with_header_tokens_without_cookies() {
+    let db = TestDb::new().await;
+    let app = test_app(&db, test_config(db.db_config.clone(), ServerMode::Full));
+    let username = unique_username("mobile");
+    let password = "MobilePass!123";
+    accounts::create_user(&db.pool, "test", &username, Some(password))
+        .await
+        .expect("create test user");
+
+    // Cross-site request (Origin host differs from API Host) returns tokens in
+    // the body so clients can survive third-party cookie blocking.
+    let csrf_response = send(
+        &app,
+        header_request(
+            Method::GET,
+            "/api/auth/csrf?flow=login",
+            &[("origin", FRONTEND_ORIGIN), ("host", "api.example.com")],
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(csrf_response.status(), StatusCode::OK);
+    let csrf_body = json_body(csrf_response).await;
+    let csrf = csrf_body["csrf_token"].as_str().unwrap().to_string();
+    let preauth_token = csrf_body["preauth_token"]
+        .as_str()
+        .expect("preauth token body")
+        .to_string();
+
+    let login = send(
+        &app,
+        header_request(
+            Method::POST,
+            "/api/auth/login",
+            &[
+                ("origin", FRONTEND_ORIGIN),
+                ("host", "api.example.com"),
+                ("x-preauth-token", preauth_token.as_str()),
+                ("x-csrf-token", csrf.as_str()),
+            ],
+            Some(json!({"username": username, "password": password})),
+        ),
+    )
+    .await;
+    assert_eq!(login.status(), StatusCode::OK);
+    let login_body = json_body(login).await;
+    let session_token = login_body["session_token"]
+        .as_str()
+        .expect("session token for cross-origin login")
+        .to_string();
+    let session_csrf = login_body["csrf_token"].as_str().unwrap().to_string();
+
+    let session = send(
+        &app,
+        header_request(
+            Method::GET,
+            "/api/auth/session",
+            &[
+                ("origin", FRONTEND_ORIGIN),
+                ("host", "api.example.com"),
+                ("x-session-token", session_token.as_str()),
+            ],
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(session.status(), StatusCode::OK);
+    let session_body = json_body(session).await;
+    assert_eq!(session_body["authenticated"], true);
+    assert_eq!(session_body["user"]["username"], username);
+
+    let me = send(
+        &app,
+        header_request(
+            Method::GET,
+            "/api/auth/me",
+            &[
+                ("origin", FRONTEND_ORIGIN),
+                ("host", "api.example.com"),
+                ("x-session-token", session_token.as_str()),
+            ],
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(me.status(), StatusCode::OK);
+    assert_eq!(json_body(me).await["user"]["username"], username);
+
+    let settings = send(
+        &app,
+        header_request(
+            Method::PATCH,
+            "/api/user/settings",
+            &[
+                ("origin", FRONTEND_ORIGIN),
+                ("host", "api.example.com"),
+                ("x-session-token", session_token.as_str()),
+                ("x-csrf-token", session_csrf.as_str()),
+            ],
+            Some(json!({"locale": "en"})),
+        ),
+    )
+    .await;
+    assert_eq!(settings.status(), StatusCode::OK);
+
+    let logout = send(
+        &app,
+        header_request(
+            Method::POST,
+            "/api/auth/logout",
+            &[
+                ("origin", FRONTEND_ORIGIN),
+                ("host", "api.example.com"),
+                ("x-session-token", session_token.as_str()),
+                ("x-csrf-token", session_csrf.as_str()),
+            ],
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(logout.status(), StatusCode::NO_CONTENT);
+
+    let after_logout = send(
+        &app,
+        header_request(
+            Method::GET,
+            "/api/auth/session",
+            &[
+                ("origin", FRONTEND_ORIGIN),
+                ("host", "api.example.com"),
+                ("x-session-token", session_token.as_str()),
+            ],
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(json_body(after_logout).await["authenticated"], false);
 
     db.cleanup().await;
 }

@@ -283,10 +283,16 @@ describe('ProgressTracker', () => {
       alreadyWatched: false,
       unsupported: false,
     })
-    expect(decideResume(progress(95, 100), caps)).toEqual({
+    expect(decideResume(progress(95, 100, true), caps)).toEqual({
       shouldResume: false,
       position: 0,
       alreadyWatched: true,
+      unsupported: false,
+    })
+    expect(decideResume(progress(95, 100, false), caps)).toEqual({
+      shouldResume: true,
+      position: 95,
+      alreadyWatched: false,
       unsupported: false,
     })
     expect(decideResume(progress(40, 100), { progress: true, resume: false })).toEqual({

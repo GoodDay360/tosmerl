@@ -17,9 +17,10 @@ use crate::{
         middleware::{require_ready_session, require_session, verify_csrf, AuthContext},
         session::{
             append_set_cookie, authenticate_preauth, authenticate_session, clear_preauth_cookie,
-            clear_session_cookie, cookie_same_site_for, create_preauth, create_session_conn, delete_session_conn,
-            delete_sessions_for_user_conn, parse_cookie, preauth_cookie, renewed_session_cookie,
-            secure_cookie_for, session_cookie, PREAUTH_COOKIE, SESSION_COOKIE,
+            clear_session_cookie, cookie_same_site_for, create_preauth, create_session_conn,
+            delete_session_conn, delete_sessions_for_user_conn, preauth_cookie,
+            renewed_session_cookie, request_preauth_tokens, request_session_tokens,
+            secure_cookie_for, session_cookie,
         },
     },
     client_ip::ClientIp,
@@ -103,6 +104,39 @@ fn user_public_from_row(user: &crate::models::UserRow) -> UserPublic {
     }
 }
 
+/// True when the browser Origin host differs from the request Host. Those
+/// deployments need header tokens when third-party cookies are blocked.
+fn request_is_cross_origin(headers: &HeaderMap) -> bool {
+    let Some(origin) = headers
+        .get(header::ORIGIN)
+        .and_then(|value| value.to_str().ok())
+    else {
+        return false;
+    };
+    let Ok(origin_url) = url::Url::parse(origin) else {
+        return false;
+    };
+    let Some(origin_host) = origin_url.host_str() else {
+        return false;
+    };
+    let host = headers
+        .get(header::HOST)
+        .or_else(|| headers.get("x-forwarded-host"))
+        .and_then(|value| value.to_str().ok())
+        .map(|value| value.split(',').next().unwrap_or("").trim())
+        .filter(|value| !value.is_empty());
+    let Some(host) = host else {
+        return false;
+    };
+    let Ok(host_url) = url::Url::parse(&format!("http://{host}")) else {
+        return false;
+    };
+    host_url
+        .host_str()
+        .map(|host| !host.eq_ignore_ascii_case(origin_host))
+        .unwrap_or(false)
+}
+
 fn json_response(body: serde_json::Value) -> Response {
     Json(body).into_response()
 }
@@ -145,7 +179,7 @@ async fn csrf(
 ) -> ApiResult<Response> {
     let login_flow = query.flow.as_deref() == Some("login");
     if !login_flow {
-        if let Some(token) = parse_cookie(&headers, SESSION_COOKIE) {
+        for token in request_session_tokens(&headers) {
             if let Some(session) = authenticate_session(&state.pool, &token)
                 .await
                 .map_err(ApiError::internal)?
@@ -158,14 +192,15 @@ async fn csrf(
         }
     }
 
-    if let Some(token) = parse_cookie(&headers, PREAUTH_COOKIE) {
+    for token in request_preauth_tokens(&headers) {
         if let Some(preauth) = authenticate_preauth(&state.pool, &token)
             .await
             .map_err(ApiError::internal)?
         {
             return Ok(json_response(json!({
                 "csrf_token": preauth.csrf_token,
-                "expires_at": format_timestamp(preauth.expires_at)
+                "expires_at": format_timestamp(preauth.expires_at),
+                "preauth_token": token
             })));
         }
     }
@@ -180,7 +215,8 @@ async fn csrf(
     );
     let mut response = json_response(json!({
         "csrf_token": preauth.csrf_token,
-        "expires_at": format_timestamp(preauth.expires_at)
+        "expires_at": format_timestamp(preauth.expires_at),
+        "preauth_token": raw_token
     }));
     append_set_cookie(response.headers_mut(), cookie);
     Ok(response)
@@ -195,13 +231,17 @@ async fn login(
 ) -> ApiResult<Response> {
     let request = parse_body(payload)?;
 
-    let Some(preauth_token) = parse_cookie(&headers, PREAUTH_COOKIE) else {
-        return Err(ApiError::csrf_invalid());
-    };
-    let Some(preauth) = authenticate_preauth(&state.pool, &preauth_token)
-        .await
-        .map_err(ApiError::internal)?
-    else {
+    let mut authenticated_preauth = None;
+    for token in request_preauth_tokens(&headers) {
+        if let Some(preauth) = authenticate_preauth(&state.pool, &token)
+            .await
+            .map_err(ApiError::internal)?
+        {
+            authenticated_preauth = Some(preauth);
+            break;
+        }
+    }
+    let Some(preauth) = authenticated_preauth else {
         return Err(ApiError::csrf_invalid());
     };
     verify_csrf(&headers, &preauth.csrf_token)?;
@@ -264,7 +304,7 @@ async fn login(
     delete_session_conn(&mut tx, preauth.id)
         .await
         .map_err(ApiError::internal)?;
-    if let Some(existing_token) = parse_cookie(&headers, SESSION_COOKIE) {
+    for existing_token in request_session_tokens(&headers) {
         if let Some(existing) = authenticate_session(&state.pool, &existing_token)
             .await
             .map_err(ApiError::internal)?
@@ -290,20 +330,20 @@ async fn login(
         clear_preauth_cookie(secure, same_site),
         session_cookie(&raw_session_token, secure, same_site),
     ];
-    Ok(json_with_cookies(
-        StatusCode::OK,
-        json!({
-            "user": user_public_from_row(&user),
-            "csrf_token": new_session.csrf_token,
-            "must_change_password": user.must_change_password
-        }),
-        &cookies,
-    ))
+    let mut payload_json = json!({
+        "user": user_public_from_row(&user),
+        "csrf_token": new_session.csrf_token,
+        "must_change_password": user.must_change_password
+    });
+    if request_is_cross_origin(&headers) {
+        payload_json["session_token"] = json!(raw_session_token);
+    }
+    Ok(json_with_cookies(StatusCode::OK, payload_json, &cookies))
 }
 
-/// GET /api/auth/session (public; reads a session cookie if present)
+/// GET /api/auth/session (public; reads a session cookie or header token if present)
 async fn session_status(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Response> {
-    if let Some(token) = parse_cookie(&headers, SESSION_COOKIE) {
+    for token in request_session_tokens(&headers) {
         if let Some(session) = authenticate_session(&state.pool, &token)
             .await
             .map_err(ApiError::internal)?
@@ -475,6 +515,7 @@ async fn change_password(
     State(state): State<AppState>,
     Extension(context): Extension<AuthContext>,
     Extension(client_ip): Extension<ClientIp>,
+    headers: HeaderMap,
     payload: Result<Json<PasswordChangeRequest>, JsonRejection>,
 ) -> ApiResult<Response> {
     let request = parse_body(payload)?;
@@ -549,11 +590,11 @@ async fn change_password(
         secure_cookie_for(&state.config),
         cookie_same_site_for(&state.config),
     );
-    Ok(json_with_cookies(
-        StatusCode::OK,
-        json!({"csrf_token": new_session.csrf_token}),
-        &[cookie],
-    ))
+    let mut payload_json = json!({"csrf_token": new_session.csrf_token});
+    if request_is_cross_origin(&headers) {
+        payload_json["session_token"] = json!(raw_session_token);
+    }
+    Ok(json_with_cookies(StatusCode::OK, payload_json, &[cookie]))
 }
 
 const LOGIN_BACKDROP_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(600);

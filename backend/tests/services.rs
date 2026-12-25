@@ -184,12 +184,12 @@ fn watched_computation_at_ninety_percent() {
     assert!(progress::compute_watched(Some(90.0), Some(100.0), None));
     assert!(progress::compute_watched(Some(900.0), Some(1000.0), None));
     assert!(!progress::compute_watched(Some(89.99), Some(100.0), None));
-    assert!(progress::compute_watched(
+    assert!(progress::compute_watched(Some(0.0), None, Some(true)));
+    assert!(!progress::compute_watched(
         Some(90.0),
         Some(100.0),
         Some(false)
     ));
-    assert!(progress::compute_watched(Some(0.0), None, Some(true)));
     assert!(!progress::compute_watched(None, None, None));
     assert!(!progress::compute_watched(Some(500.0), None, None));
     assert!(progress::compute_watched(None, None, Some(true)));
@@ -1001,39 +1001,61 @@ async fn progress_stale_future_equal_ninety_percent_and_manual_watch() {
     assert!(!equal_changed.applied);
     assert_eq!(equal_changed.progress.position_seconds, Some(0.0));
 
-    // Newer timestamp updates; 90% marks watched even with explicit false.
-    let mut crossing = progress_input(
-        600,
-        "tv",
-        Some(1),
-        Some(1),
-        Some(899.0),
-        Some(1000.0),
-        Some(base_ts + ChronoDuration::seconds(1)),
-    );
-    crossing.watched = Some(false);
-    let at_899 = progress::put_progress(&db.pool, user_id, crossing)
-        .await
-        .unwrap();
+    // Newer timestamp updates; 90% marks watched when watched is omitted.
+    let at_899 = progress::put_progress(
+        &db.pool,
+        user_id,
+        progress_input(
+            600,
+            "tv",
+            Some(1),
+            Some(1),
+            Some(899.0),
+            Some(1000.0),
+            Some(base_ts + ChronoDuration::seconds(1)),
+        ),
+    )
+    .await
+    .unwrap();
     assert!(at_899.applied);
     assert!(!at_899.progress.watched);
 
-    let mut ninety = progress_input(
+    let at_90 = progress::put_progress(
+        &db.pool,
+        user_id,
+        progress_input(
+            600,
+            "tv",
+            Some(1),
+            Some(1),
+            Some(900.0),
+            Some(1000.0),
+            Some(base_ts + ChronoDuration::seconds(2)),
+        ),
+    )
+    .await
+    .unwrap();
+    assert!(at_90.applied);
+    assert!(at_90.progress.watched);
+    assert!(at_90.progress.watched_at.is_some());
+
+    // Explicit false overrides the 90% rule (manual unwatch).
+    let mut unwatch = progress_input(
         600,
         "tv",
         Some(1),
         Some(1),
         Some(900.0),
         Some(1000.0),
-        Some(base_ts + ChronoDuration::seconds(2)),
+        Some(base_ts + ChronoDuration::seconds(3)),
     );
-    ninety.watched = Some(false);
-    let at_90 = progress::put_progress(&db.pool, user_id, ninety)
+    unwatch.watched = Some(false);
+    let unwatched = progress::put_progress(&db.pool, user_id, unwatch)
         .await
         .unwrap();
-    assert!(at_90.applied);
-    assert!(at_90.progress.watched);
-    assert!(at_90.progress.watched_at.is_some());
+    assert!(unwatched.applied);
+    assert!(!unwatched.progress.watched);
+    assert!(unwatched.progress.watched_at.is_none());
 
     // Explicit true marks watched at position 0.
     let mut explicit = progress_input(
@@ -1043,7 +1065,7 @@ async fn progress_stale_future_equal_ninety_percent_and_manual_watch() {
         Some(1),
         Some(0.0),
         None,
-        Some(base_ts + ChronoDuration::seconds(3)),
+        Some(base_ts + ChronoDuration::seconds(4)),
     );
     explicit.watched = Some(true);
     let marked = progress::put_progress(&db.pool, user_id, explicit)

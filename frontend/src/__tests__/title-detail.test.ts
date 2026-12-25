@@ -2,13 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createComponent } from 'solid-js'
 import { fireEvent } from '@solidjs/testing-library'
 import TitleDetailPage from '@/features/title/TitleDetailPage'
-import { api } from '@/lib/http'
+import { api, apiFetch } from '@/lib/http'
 import { createUiContext, mountWithApp } from './ui-helpers'
 import en from '@/i18n/locales/en.json'
 
 vi.mock('@/lib/http', () => ({ api: { get: vi.fn() }, apiFetch: vi.fn() }))
 
 const mockedGet = vi.mocked(api.get)
+const mockedFetch = vi.mocked(apiFetch)
 
 async function flushPromises(): Promise<void> {
   for (let i = 0; i < 10; i++) await Promise.resolve()
@@ -33,6 +34,7 @@ function detail() {
 describe('TitleDetailPage provider resolution and stale state', () => {
   beforeEach(() => {
     mockedGet.mockReset()
+    mockedFetch.mockReset()
   })
 
   it('renders where_to_watch links and the stale-data note', async () => {
@@ -133,6 +135,186 @@ describe('TitleDetailPage provider resolution and stale state', () => {
     await flushPromises()
     expect(view.location?.pathname).toBe('/watch/movie/53992')
     expect(view.location?.query.provider).toBeUndefined()
+    view.unmount()
+  })
+})
+
+describe('TitleDetailPage manual watched toggle', () => {
+  beforeEach(() => {
+    mockedGet.mockReset()
+    mockedFetch.mockReset()
+  })
+
+  function mockMoviePage() {
+    mockedGet.mockImplementation(async (path: string) => {
+      if (path === '/titles/movie/53992') return { ...detail(), stale: false }
+      if (path === '/progress') return { items: [], page: 1, limit: 100, has_more: false }
+      if (path === '/providers/resolve') {
+        return {
+          title_ref: 'simkl:53992',
+          type: 'movie',
+          availability: 'unavailable',
+          selected_provider_id: null,
+          sources: [],
+          where_to_watch: [],
+        }
+      }
+      return { items: [] }
+    })
+  }
+
+  it('marks a movie watched and unwatched from the title hero', async () => {
+    mockMoviePage()
+    mockedFetch
+      .mockResolvedValueOnce({
+        applied: true,
+        progress: {
+          id: 'p1',
+          title_ref: 'simkl:53992',
+          type: 'movie',
+          season: null,
+          episode: null,
+          position_seconds: null,
+          duration_seconds: null,
+          watched: true,
+        },
+      })
+      .mockResolvedValueOnce({
+        applied: true,
+        progress: {
+          id: 'p1',
+          title_ref: 'simkl:53992',
+          type: 'movie',
+          season: null,
+          episode: null,
+          position_seconds: 0,
+          duration_seconds: null,
+          watched: false,
+        },
+      })
+    const context = createUiContext('mocha', 'en')
+    const view = mountWithApp(() => createComponent(TitleDetailPage, {}), context, { path: '/title/movie/53992' })
+    await flushPromises()
+    await flushPromises()
+
+    const findToggle = (label: string) =>
+      [...view.container.querySelectorAll('button')].find((button) => button.textContent?.includes(label)) as
+        HTMLButtonElement | undefined
+    const markButton = findToggle(en.watch.markAsWatched)
+    expect(markButton).toBeTruthy()
+    fireEvent.click(markButton!)
+    await flushPromises()
+    expect(mockedFetch).toHaveBeenLastCalledWith(
+      '/progress',
+      expect.objectContaining({
+        method: 'PUT',
+        body: expect.objectContaining({
+          title_ref: 'simkl:53992',
+          type: 'movie',
+          season: null,
+          episode: null,
+          watched: true,
+        }),
+      }),
+    )
+    const unmarkButton = findToggle(en.watch.markAsUnwatched)
+    expect(unmarkButton).toBeTruthy()
+    expect(unmarkButton!.getAttribute('aria-pressed')).toBe('true')
+
+    fireEvent.click(unmarkButton!)
+    await flushPromises()
+    expect(mockedFetch).toHaveBeenLastCalledWith(
+      '/progress',
+      expect.objectContaining({
+        method: 'PUT',
+        body: expect.objectContaining({
+          title_ref: 'simkl:53992',
+          type: 'movie',
+          watched: false,
+          position_seconds: 0,
+          duration_seconds: null,
+        }),
+      }),
+    )
+    expect(findToggle(en.watch.markAsWatched)).toBeTruthy()
+    view.unmount()
+  })
+
+  it('provides a watched toggle per episode for tv and anime titles', async () => {
+    mockedGet.mockImplementation(async (path: string) => {
+      if (path === '/titles/tv/4242') {
+        return {
+          ...detail(),
+          type: 'tv',
+          title_ref: 'simkl:4242',
+          simkl_id: '4242',
+          stale: false,
+          seasons: [{ season: 1, episode_count: 2 }],
+        }
+      }
+      if (path === '/titles/tv/4242/episodes') {
+        return {
+          items: [
+            { season: 1, episode: 1, title: 'Pilot' },
+            { season: 1, episode: 2, title: 'Second' },
+          ],
+          stale: false,
+        }
+      }
+      if (path === '/progress') return { items: [], page: 1, limit: 100, has_more: false }
+      if (path === '/providers/resolve') {
+        return {
+          title_ref: 'simkl:4242',
+          type: 'tv',
+          availability: 'unavailable',
+          selected_provider_id: null,
+          sources: [],
+          where_to_watch: [],
+        }
+      }
+      return { items: [] }
+    })
+    mockedFetch.mockResolvedValueOnce({
+      applied: true,
+      progress: {
+        id: 'p2',
+        title_ref: 'simkl:4242',
+        type: 'tv',
+        season: 1,
+        episode: 2,
+        position_seconds: null,
+        duration_seconds: null,
+        watched: true,
+      },
+    })
+    const context = createUiContext('mocha', 'en')
+    const view = mountWithApp(() => createComponent(TitleDetailPage, {}), context, { path: '/title/tv/4242' })
+    await flushPromises()
+    await flushPromises()
+
+    const toggles = [...view.container.querySelectorAll('.fx-episode-watched')] as HTMLButtonElement[]
+    expect(toggles).toHaveLength(2)
+    expect(toggles[1].getAttribute('aria-label')).toBe(en.watch.markAsWatched)
+    fireEvent.click(toggles[1])
+    await flushPromises()
+
+    expect(view.location?.pathname).toBe('/title/tv/4242')
+    expect(mockedFetch).toHaveBeenLastCalledWith(
+      '/progress',
+      expect.objectContaining({
+        method: 'PUT',
+        body: expect.objectContaining({
+          title_ref: 'simkl:4242',
+          type: 'tv',
+          season: 1,
+          episode: 2,
+          watched: true,
+        }),
+      }),
+    )
+    const rows = [...view.container.querySelectorAll('.fx-episode-row')]
+    expect(rows[1].textContent).toContain(en.title.watched)
+    expect(rows[1].querySelector('.fx-episode-watched')?.getAttribute('aria-label')).toBe(en.watch.markAsUnwatched)
     view.unmount()
   })
 })

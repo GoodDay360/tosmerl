@@ -1,3 +1,4 @@
+import { getPreauthToken, getSessionToken, setPreauthToken } from './authTokens'
 import { getCsrfToken, setCsrfToken } from './csrf'
 
 export class ApiError extends Error {
@@ -73,8 +74,12 @@ export async function refreshCsrf(flow?: 'login'): Promise<string> {
     headers: { Accept: 'application/json' },
   })
   if (!response.ok) throw await parseError(response)
-  const data = (await response.json()) as { csrf_token: string }
+  const data = (await response.json().catch(() => null)) as { csrf_token?: string; preauth_token?: string } | null
+  if (!data?.csrf_token) {
+    throw new ApiError('INVALID_RESPONSE', response.status, 'Invalid JSON response')
+  }
   setCsrfToken(data.csrf_token)
+  if (data.preauth_token !== undefined) setPreauthToken(data.preauth_token)
   return data.csrf_token
 }
 
@@ -88,6 +93,12 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
   if (options.body !== undefined) {
     headers['Content-Type'] = 'application/json'
     body = JSON.stringify(options.body)
+  }
+  const sessionToken = getSessionToken()
+  if (sessionToken) headers['X-Session-Token'] = sessionToken
+  if (method === 'POST' && path === '/auth/login') {
+    const preauthToken = getPreauthToken()
+    if (preauthToken) headers['X-Preauth-Token'] = preauthToken
   }
   if (isUnsafe(method)) {
     const token = getCsrfToken()

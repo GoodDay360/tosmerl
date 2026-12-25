@@ -2,6 +2,8 @@ import { For, Show, createEffect, createMemo, createSignal, on, onMount } from '
 import { useNavigate, useParams } from '@solidjs/router'
 import {
   mdiCalendar,
+  mdiCheckCircle,
+  mdiCheckCircleOutline,
   mdiFilmstrip,
   mdiLayers,
   mdiLinkVariant,
@@ -15,11 +17,13 @@ import { api } from '@/lib/http'
 import { translateError } from '@/lib/errors'
 import { formatDate, formatNumber } from '@/lib/intl'
 import {
-  findProgressForEpisode,
   hasProgressSlot,
+  listProgressForTitle,
   progressQuery,
+  progressSlotKey,
   providerDisplayName,
   seasonOrder,
+  setProgressWatched,
   sortEpisodes,
   titleRefFor,
 } from '@/lib/endpoints'
@@ -58,7 +62,8 @@ export default function TitleDetailPage() {
 
   const [selectedSeason, setSelectedSeason] = createSignal<number>(1)
   const [selectedEpisode, setSelectedEpisode] = createSignal<number>(1)
-  const [episodeProgress, setEpisodeProgress] = createSignal<ProgressView | null>(null)
+  const [progressItems, setProgressItems] = createSignal<ProgressView[]>([])
+  const [toggleBusyKey, setToggleBusyKey] = createSignal<string | null>(null)
 
   const [resolveData, setResolveData] = createSignal<ResolveResponse | null>(null)
   const [resolveLoading, setResolveLoading] = createSignal(false)
@@ -82,6 +87,28 @@ export default function TitleDetailPage() {
       }))
   })
   const seasonEpisodes = createMemo(() => sortEpisodes(episodes().filter((ep) => ep.season === selectedSeason())))
+  const progressBySlot = createMemo(() => {
+    const map = new Map<string, ProgressView>()
+    for (const item of progressItems()) {
+      if (item.title_ref !== titleRef() || item.type !== type()) continue
+      map.set(progressSlotKey(item.season, item.episode), item)
+    }
+    return map
+  })
+
+  function progressForSlot(season: number | null, episode: number | null): ProgressView | null {
+    const fromList = progressBySlot().get(progressSlotKey(season, episode))
+    if (fromList) return fromList
+    const fallback = detail()?.user_state?.progress
+    if (!fallback) return null
+    if (fallback.title_ref !== titleRef() || fallback.type !== type()) return null
+    return progressSlotKey(fallback.season, fallback.episode) === progressSlotKey(season, episode) ? fallback : null
+  }
+
+  const episodeProgress = createMemo<ProgressView | null>(() =>
+    isSeries() ? progressForSlot(selectedSeason(), selectedEpisode()) : progressForSlot(null, null),
+  )
+
   const episodeCount = createMemo(() => {
     const fromSeasons = seasons().reduce((sum, s) => sum + (s.episode_count ?? 0), 0)
     if (fromSeasons > 0) return fromSeasons
@@ -185,36 +212,70 @@ export default function TitleDetailPage() {
     }
   }
 
-  async function loadEpisodeProgress(): Promise<void> {
+  let progressSeq = 0
+  async function loadTitleProgress(): Promise<void> {
+    const seq = ++progressSeq
     try {
-      const progress = await findProgressForEpisode(titleRef(), type(), selectedSeason(), selectedEpisode())
-      if (progress) {
-        setEpisodeProgress(progress)
-      } else if (detail()?.user_state?.progress && matchesSelection(detail()!.user_state!.progress!)) {
-        setEpisodeProgress(detail()!.user_state!.progress!)
-      } else {
-        setEpisodeProgress(null)
-      }
+      const items = await listProgressForTitle(titleRef(), type())
+      if (seq !== progressSeq) return
+      setProgressItems(items)
     } catch {
-      setEpisodeProgress(null)
+      if (seq !== progressSeq) return
+      setProgressItems([])
     }
   }
 
-  function matchesSelection(progress: ProgressView): boolean {
-    if (progress.title_ref !== titleRef()) return false
-    if (!isSeries()) return true
-    return (progress.season ?? null) === selectedSeason() && (progress.episode ?? null) === selectedEpisode()
+  const movieWatched = createMemo(() => Boolean(progressForSlot(null, null)?.watched))
+
+  function isEpisodeWatched(season: number, episode: number): boolean {
+    return Boolean(progressForSlot(season, episode)?.watched)
+  }
+
+  function slotBusy(season: number | null, episode: number | null): boolean {
+    return toggleBusyKey() === progressSlotKey(season, episode)
+  }
+
+  async function toggleWatched(season: number | null, episode: number | null, watched: boolean): Promise<void> {
+    if (toggleBusyKey()) return
+    const key = progressSlotKey(season, episode)
+    setToggleBusyKey(key)
+    try {
+      const existing = progressForSlot(season, episode)
+      const record = await setProgressWatched({
+        titleRef: titleRef(),
+        type: type(),
+        season,
+        episode,
+        watched,
+        existing,
+      })
+      if (!record) {
+        ui.notify(t('watch.favoriteFirst'), 'error')
+        return
+      }
+      progressSeq += 1
+      setProgressItems((items) => {
+        const recordKey = progressSlotKey(record.season, record.episode)
+        return [...items.filter((item) => progressSlotKey(item.season, item.episode) !== recordKey), record]
+      })
+      ui.notify(watched ? t('watch.watchedMarked') : t('watch.unwatchedMarked'), 'success')
+    } catch (err) {
+      ui.notify(translateError(t, err), 'error')
+    } finally {
+      setToggleBusyKey((current) => (current === key ? null : current))
+    }
   }
 
   let loadSeq = 0
   async function load(): Promise<void> {
     const seq = ++loadSeq
+    progressSeq += 1
     setLoading(true)
     setError('')
     setDetail(null)
     setEpisodes([])
     setResolveData(null)
-    setEpisodeProgress(null)
+    setProgressItems([])
     try {
       const [fetchedDetail] = await Promise.all([
         api.get<TitleDetail>(`/titles/${type()}/${encodeURIComponent(simklId())}`),
@@ -250,10 +311,8 @@ export default function TitleDetailPage() {
           const firstEpisode = episodes().find((ep) => ep.season === firstSeason)
           setSelectedEpisode(firstEpisode?.episode ?? 1)
         }
-        await loadEpisodeProgress()
-      } else {
-        await loadEpisodeProgress()
       }
+      await loadTitleProgress()
       await loadProviderResolve()
     } catch (err) {
       if (seq !== loadSeq) return
@@ -269,7 +328,7 @@ export default function TitleDetailPage() {
     setSelectedSeason(season)
     const first = episodes().find((ep) => ep.season === season)
     setSelectedEpisode(first?.episode ?? 1)
-    void loadEpisodeProgress()
+    void loadTitleProgress()
     void loadProviderResolve()
   }
 
@@ -509,6 +568,21 @@ export default function TitleDetailPage() {
                           </Show>
                         </Show>
 
+                        <Show when={!isSeries()}>
+                          <Button
+                            variant="text"
+                            rounded="pill"
+                            class="fx-hero-quiet-btn"
+                            color={movieWatched() ? 'success' : undefined}
+                            prependIcon={movieWatched() ? mdiCheckCircle : mdiCheckCircleOutline}
+                            loading={slotBusy(null, null)}
+                            aria-pressed={movieWatched()}
+                            onClick={() => void toggleWatched(null, null, !movieWatched())}
+                          >
+                            {movieWatched() ? t('watch.markAsUnwatched') : t('watch.markAsWatched')}
+                          </Button>
+                        </Show>
+
                         <Show when={isSeries() && episodes().length > 0}>
                           <Button
                             variant="text"
@@ -599,6 +673,11 @@ export default function TitleDetailPage() {
                                           {t('title.runtime', { minutes: String(episode.runtime) })}
                                         </span>
                                       </Show>
+                                      <Show when={isEpisodeWatched(episode.season, episode.episode)}>
+                                        <Chip size="x-small" color="success" variant="tonal">
+                                          {t('title.watched')}
+                                        </Chip>
+                                      </Show>
                                     </div>
                                     <div class="fx-episode-title font-weight-bold text-truncate mt-1">
                                       {episode.title}
@@ -609,6 +688,42 @@ export default function TitleDetailPage() {
                                       </div>
                                     </Show>
                                   </div>
+                                  <Tooltip
+                                    text={
+                                      isEpisodeWatched(episode.season, episode.episode)
+                                        ? t('watch.markAsUnwatched')
+                                        : t('watch.markAsWatched')
+                                    }
+                                    placement="top"
+                                  >
+                                    <Button
+                                      class="fx-episode-watched"
+                                      color={isEpisodeWatched(episode.season, episode.episode) ? 'success' : undefined}
+                                      variant={isEpisodeWatched(episode.season, episode.episode) ? 'tonal' : 'text'}
+                                      rounded="pill"
+                                      size="small"
+                                      icon={
+                                        isEpisodeWatched(episode.season, episode.episode)
+                                          ? mdiCheckCircle
+                                          : mdiCheckCircleOutline
+                                      }
+                                      loading={slotBusy(episode.season, episode.episode)}
+                                      aria-label={
+                                        isEpisodeWatched(episode.season, episode.episode)
+                                          ? t('watch.markAsUnwatched')
+                                          : t('watch.markAsWatched')
+                                      }
+                                      aria-pressed={isEpisodeWatched(episode.season, episode.episode)}
+                                      onClick={(event) => {
+                                        event.stopPropagation()
+                                        void toggleWatched(
+                                          episode.season,
+                                          episode.episode,
+                                          !isEpisodeWatched(episode.season, episode.episode),
+                                        )
+                                      }}
+                                    />
+                                  </Tooltip>
                                   <Button
                                     class="fx-episode-play"
                                     color="primary"
