@@ -350,7 +350,7 @@ describe('postMessage verification and provider parsing', () => {
   })
 
 
-  it('parses migrated catalog rules for frameXTV, AniSrc, BingeAPI and VidCloud', () => {
+  it('parses migrated catalog rules for frameXTV, AniSrc, BingeAPI, VidCloud and Anixo', () => {
     const catalogPath = [resolve(process.cwd(), '../providers.json'), resolve(process.cwd(), 'providers.json')]
       .find((candidate) => existsSync(candidate))
     expect(catalogPath).toBeTruthy()
@@ -373,6 +373,7 @@ describe('postMessage verification and provider parsing', () => {
       anisrc: 'https://anisrc.ru',
       bingeapi: 'https://bingeapi.st',
       vidcloud: 'https://vidcloud.sbs',
+      anixo: 'https://anixo.buzz',
     }
     const parseFor = (id: string, origin: string, state: AdapterParseState) => (data: unknown) =>
       parseProviderMessage(
@@ -508,6 +509,63 @@ describe('postMessage verification and provider parsing', () => {
         sendProviderCommand('vidcloud', vidcloudWindow as unknown as Window, { name: 'seek', payload: { time: 42 } }),
       ).toBe(true)
       expect(vidcloudSent).toEqual([{ event: 'play' }, { event: 'pause' }, { event: 'seek', time: 42 }])
+
+      const anixoState: AdapterParseState = {}
+      const anixo = parseFor('anixo', origins.anixo, anixoState)
+      expect(anixo({ type: 'aniembed:ready' })).toEqual({ type: 'ready' })
+      expect(anixo({ event: 'ready', type: 'ready', source: 'jwplayer' })).toEqual({ type: 'ready' })
+      expect(
+        anixo({ event: 'timeupdate', type: 'timeupdate', currentTime: 30, duration: 600, source: 'jwplayer' }),
+      ).toEqual({ type: 'player', event: { event: 'time', position: 30, duration: 600 } })
+      expect(anixo({ type: 'aniembed:play', currentTime: 30 })).toEqual({
+        type: 'player',
+        event: { event: 'play', position: 30, duration: 600 },
+      })
+      expect(anixo({ event: 'pause', type: 'pause', source: 'jwplayer' })).toEqual({
+        type: 'player',
+        event: { event: 'pause', position: 30, duration: 600 },
+      })
+      expect(anixo({ event: 'ended', type: 'ended', source: 'jwplayer' })).toEqual({
+        type: 'player',
+        event: { event: 'ended', position: 600, duration: 600 },
+      })
+      expect(anixo({ event: 'error', type: 'error', message: 'boom', source: 'jwplayer' })).toEqual({
+        type: 'error',
+        message: 'boom',
+      })
+      expect(anixo({ event: 'timeupdate', currentTime: 1, duration: 10 })).toEqual({
+        type: 'player',
+        event: { event: 'time', position: 1, duration: 10 },
+      })
+      expect(
+        parseProviderMessage(
+          'anixo',
+          {
+            origin: 'https://evil.example',
+            source: iframeWindow,
+            data: { event: 'timeupdate', currentTime: 1, duration: 10 },
+          },
+          iframeWindow,
+          [origins.anixo],
+          anixoState,
+        ),
+      ).toBeNull()
+
+      const anixoAdapter = getAdapter('anixo')!
+      const anixoSent: unknown[] = []
+      const anixoWindow = {
+        postMessage: (message: unknown) => {
+          anixoSent.push(message)
+        },
+      }
+      expect(sendProviderCommand('anixo', anixoWindow as unknown as Window, { name: 'play' })).toBe(true)
+      expect(sendProviderCommand('anixo', anixoWindow as unknown as Window, { name: 'pause' })).toBe(true)
+      expect(
+        sendProviderCommand('anixo', anixoWindow as unknown as Window, { name: 'seek', payload: { time: 90 } }),
+      ).toBe(true)
+      expect(anixoSent).toEqual([{ event: 'play' }, { event: 'pause' }, { event: 'seek', time: 90 }])
+      expect(anixoAdapter.capabilities.seek).toBe(true)
+      expect(anixoAdapter.externalAudioSwitch).toBe(true)
       expect(vidcloudAdapter.capabilities.seek).toBe(true)
       expect(vidcloudAdapter.externalAudioSwitch).toBe(true)
     } finally {

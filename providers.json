@@ -1,5 +1,5 @@
 {
-  "version": 12,
+  "version": 13,
   "providers": {
     "framextv": {
       "title": "frameXTV",
@@ -387,6 +387,82 @@
           "source": "jwplayer"
         },
         "event_field": "event",
+        "rules": [
+          {
+            "event": "ready",
+            "emit": "ready"
+          },
+          {
+            "event": "timeupdate",
+            "emit": "time",
+            "position": [
+              "currentTime",
+              "position"
+            ],
+            "duration": [
+              "duration"
+            ]
+          },
+          {
+            "event": "play",
+            "emit": "play"
+          },
+          {
+            "event": "pause",
+            "emit": "pause"
+          },
+          {
+            "event": "ended",
+            "emit": "ended"
+          },
+          {
+            "event": "error",
+            "emit": "error",
+            "message_field": "message"
+          }
+        ],
+        "commands": {
+          "play": {
+            "message": {
+              "event": "play"
+            }
+          },
+          "pause": {
+            "message": {
+              "event": "pause"
+            }
+          },
+          "seek": {
+            "message": {
+              "event": "seek"
+            },
+            "value_field": "time"
+          }
+        }
+      }
+    },
+    "anixo": {
+      "title": "Anixo",
+      "id_type": {
+        "anime": "anilist"
+      },
+      "url_schema": {
+        "anime": "https://anixo.buzz/embed/ani/{id}/{episode}?track={audio}&autoSkipIntro=1&autoSkipOutro=1&t={start_at}"
+      },
+      "capabilities": {
+        "progress": true,
+        "seek": true,
+        "resume": true,
+        "subtitles": true
+      },
+      "external_audio_switch": true,
+      "priority": 18,
+      "postmessage": {
+        "event_fields": [
+          "event",
+          "type"
+        ],
+        "event_prefix": "aniembed:",
         "rules": [
           {
             "event": "ready",
