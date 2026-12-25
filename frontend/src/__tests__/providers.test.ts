@@ -350,7 +350,7 @@ describe('postMessage verification and provider parsing', () => {
   })
 
 
-  it('parses migrated catalog rules for frameXTV, AniSrc and BingeAPI', () => {
+  it('parses migrated catalog rules for frameXTV, AniSrc, BingeAPI and VidCloud', () => {
     const catalogPath = [resolve(process.cwd(), '../providers.json'), resolve(process.cwd(), 'providers.json')]
       .find((candidate) => existsSync(candidate))
     expect(catalogPath).toBeTruthy()
@@ -362,6 +362,7 @@ describe('postMessage verification and provider parsing', () => {
           title: string
           priority: number
           capabilities: ResolveSource['capabilities']
+          external_audio_switch?: boolean
           postmessage?: import('@/lib/types').PostMessageConfig
         }
       >
@@ -371,6 +372,7 @@ describe('postMessage verification and provider parsing', () => {
       framextv: 'https://framextv.app',
       anisrc: 'https://anisrc.ru',
       bingeapi: 'https://bingeapi.st',
+      vidcloud: 'https://vidcloud.sbs',
     }
     const parseFor = (id: string, origin: string, state: AdapterParseState) => (data: unknown) =>
       parseProviderMessage(
@@ -397,6 +399,7 @@ describe('postMessage verification and provider parsing', () => {
               subtitles: false,
             },
             allowed_origins: [origin],
+            external_audio_switch: entry.external_audio_switch,
             postmessage: entry.postmessage,
           }
         }),
@@ -454,6 +457,59 @@ describe('postMessage verification and provider parsing', () => {
         event: { event: 'pause', position: 30, duration: 120 },
       })
       expect(binge({ source: 'other', event: 'time', info: 10 })).toBeNull()
+
+      const vidcloudState: AdapterParseState = {}
+      const vidcloud = parseFor('vidcloud', origins.vidcloud, vidcloudState)
+      expect(vidcloud({ event: 'ready', type: 'ready', source: 'jwplayer' })).toEqual({ type: 'ready' })
+      expect(
+        vidcloud({ event: 'timeupdate', type: 'timeupdate', currentTime: 42.5, duration: 1440, source: 'jwplayer' }),
+      ).toEqual({ type: 'player', event: { event: 'time', position: 42.5, duration: 1440 } })
+      expect(vidcloud({ event: 'play', type: 'play', source: 'jwplayer' })).toEqual({
+        type: 'player',
+        event: { event: 'play', position: 42.5, duration: 1440 },
+      })
+      expect(vidcloud({ event: 'pause', type: 'pause', source: 'jwplayer' })).toEqual({
+        type: 'player',
+        event: { event: 'pause', position: 42.5, duration: 1440 },
+      })
+      expect(vidcloud({ event: 'ended', type: 'ended', source: 'jwplayer' })).toEqual({
+        type: 'player',
+        event: { event: 'ended', position: 1440, duration: 1440 },
+      })
+      expect(vidcloud({ event: 'error', type: 'error', message: 'boom', source: 'jwplayer' })).toEqual({
+        type: 'error',
+        message: 'boom',
+      })
+      expect(vidcloud({ event: 'timeupdate', currentTime: 1, duration: 10, source: 'other' })).toBeNull()
+      expect(
+        parseProviderMessage(
+          'vidcloud',
+          {
+            origin: 'https://evil.example',
+            source: iframeWindow,
+            data: { event: 'timeupdate', currentTime: 1, duration: 10, source: 'jwplayer' },
+          },
+          iframeWindow,
+          [origins.vidcloud],
+          vidcloudState,
+        ),
+      ).toBeNull()
+
+      const vidcloudAdapter = getAdapter('vidcloud')!
+      const vidcloudSent: unknown[] = []
+      const vidcloudWindow = {
+        postMessage: (message: unknown) => {
+          vidcloudSent.push(message)
+        },
+      }
+      expect(sendProviderCommand('vidcloud', vidcloudWindow as unknown as Window, { name: 'play' })).toBe(true)
+      expect(sendProviderCommand('vidcloud', vidcloudWindow as unknown as Window, { name: 'pause' })).toBe(true)
+      expect(
+        sendProviderCommand('vidcloud', vidcloudWindow as unknown as Window, { name: 'seek', payload: { time: 42 } }),
+      ).toBe(true)
+      expect(vidcloudSent).toEqual([{ event: 'play' }, { event: 'pause' }, { event: 'seek', time: 42 }])
+      expect(vidcloudAdapter.capabilities.seek).toBe(true)
+      expect(vidcloudAdapter.externalAudioSwitch).toBe(true)
     } finally {
       resetProviderRegistry()
     }

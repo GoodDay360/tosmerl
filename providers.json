@@ -1,5 +1,5 @@
 {
-  "version": 11,
+  "version": 12,
   "providers": {
     "framextv": {
       "title": "frameXTV",
@@ -365,6 +365,81 @@
       },
       "external_audio_switch": true,
       "priority": 13
+    },
+    "vidcloud": {
+      "title": "VidCloud",
+      "id_type": {
+        "anime": "mal"
+      },
+      "url_schema": {
+        "anime": "https://vidcloud.sbs/embed/mal/{id}/{episode}?track={audio}&autoSkip=1&autoPlay=1&autoNext=0&start={start_at}"
+      },
+      "capabilities": {
+        "progress": true,
+        "seek": true,
+        "resume": true,
+        "subtitles": true
+      },
+      "external_audio_switch": true,
+      "priority": 14,
+      "postmessage": {
+        "match": {
+          "source": "jwplayer"
+        },
+        "event_field": "event",
+        "rules": [
+          {
+            "event": "ready",
+            "emit": "ready"
+          },
+          {
+            "event": "timeupdate",
+            "emit": "time",
+            "position": [
+              "currentTime",
+              "position"
+            ],
+            "duration": [
+              "duration"
+            ]
+          },
+          {
+            "event": "play",
+            "emit": "play"
+          },
+          {
+            "event": "pause",
+            "emit": "pause"
+          },
+          {
+            "event": "ended",
+            "emit": "ended"
+          },
+          {
+            "event": "error",
+            "emit": "error",
+            "message_field": "message"
+          }
+        ],
+        "commands": {
+          "play": {
+            "message": {
+              "event": "play"
+            }
+          },
+          "pause": {
+            "message": {
+              "event": "pause"
+            }
+          },
+          "seek": {
+            "message": {
+              "event": "seek"
+            },
+            "value_field": "time"
+          }
+        }
+      }
     },
     "bingeapi": {
       "title": "BingeAPI",
