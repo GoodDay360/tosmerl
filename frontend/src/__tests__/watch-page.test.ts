@@ -305,6 +305,7 @@ describe('WatchPage provider switching recovery', () => {
     const chips = [...view.container.querySelectorAll('.fx-chip')] as HTMLElement[]
     const failedChip = chips.find((chip) => chip.textContent?.includes('Pro-10'))
     const activeChip = chips.find((chip) => chip.textContent?.includes('Pro-20'))
+    expect(chips.filter((chip) => chip.textContent?.includes('Pro-10'))).toHaveLength(1)
     expect(failedChip?.getAttribute('data-color')).toBe('error')
     expect(activeChip?.getAttribute('data-color')).toBe('primary')
 

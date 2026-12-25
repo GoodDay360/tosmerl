@@ -234,9 +234,6 @@ export default function WatchPage() {
     return Boolean(id && getAdapter(id)?.externalAudioSwitch)
   })
   const playableSources = createMemo(() => orderedPlayableSources(resolveData()?.sources ?? [], failedProviderIds()))
-  const failedSources = createMemo(() =>
-    (resolveData()?.sources ?? []).filter((s) => failedProviderIds().includes(s.provider_id)),
-  )
   const whereLinks = createMemo(() => resolveData()?.where_to_watch ?? [])
   const sortedEpisodes = createMemo(() => sortEpisodes(episodes()))
   const currentEpisodeIndex = createMemo(() => {
@@ -886,19 +883,6 @@ export default function WatchPage() {
                                       : undefined
                                 }
                                 variant={selectedProviderId() === source.provider_id ? 'flat' : 'outlined'}
-                                size="small"
-                                link
-                                onClick={() => void switchProvider(source)}
-                              >
-                                {serverLabel(source.provider_id)}
-                              </Chip>
-                            )}
-                          </For>
-                          <For each={failedSources()}>
-                            {(source) => (
-                              <Chip
-                                color="error"
-                                variant="outlined"
                                 size="small"
                                 link
                                 onClick={() => void switchProvider(source)}
