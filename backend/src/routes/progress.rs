@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
@@ -17,7 +19,7 @@ use crate::{
         progress_view,
     },
     services::{
-        progress::{self, ProgressInput, ProgressView, ProgressWebsiteFilter},
+        progress::{self, ProgressInput, ProgressRecord, ProgressView, ProgressWebsiteFilter},
         ServiceError,
     },
     state::AppState,
@@ -66,6 +68,111 @@ struct PutProgressBody {
     base_updated_at: Option<DateTime<Utc>>,
 }
 
+fn episode_sort_key(season: i32, episode: i32) -> (i32, i32) {
+    // Specials (season 0) sort after numbered seasons, matching the frontend.
+    (if season == 0 { i32::MAX } else { season }, episode)
+}
+
+fn next_unwatched_episode(
+    episodes: &[(i32, i32)],
+    current: (i32, i32),
+    watched: &HashSet<(i32, i32)>,
+) -> Option<(i32, i32)> {
+    let current_key = episode_sort_key(current.0, current.1);
+    episodes
+        .iter()
+        .copied()
+        .filter(|&(season, episode)| {
+            episode_sort_key(season, episode) > current_key && !watched.contains(&(season, episode))
+        })
+        .min_by_key(|&(season, episode)| episode_sort_key(season, episode))
+}
+
+/// Continue watching resolves a watched series episode to the show's next
+/// unwatched episode. Finished series and watched movies drop out.
+async fn resolve_continue_record(
+    state: &AppState,
+    record: ProgressRecord,
+) -> ApiResult<Option<ProgressRecord>> {
+    if !record.watched {
+        return Ok(Some(record));
+    }
+    if !matches!(record.media_type.as_str(), "tv" | "anime") {
+        return Ok(None);
+    }
+    let (Some(season), Some(episode)) = (record.season, record.episode) else {
+        return Ok(None);
+    };
+    let Some(service) = state.simkl.as_ref() else {
+        return Ok(None);
+    };
+    let episodes = match service.episodes(&record.media_type, record.simkl_id).await {
+        Ok(response) => response,
+        Err(_) => return Ok(None),
+    };
+    let slots: Vec<(i32, i32)> = episodes
+        .items
+        .iter()
+        .map(|item| (item.season, item.episode))
+        .collect();
+    let watched =
+        progress::watched_episode_slots(&state.pool, record.user_id, record.title_id).await?;
+    let Some((next_season, next_episode)) =
+        next_unwatched_episode(&slots, (season, episode), &watched)
+    else {
+        return Ok(None);
+    };
+    Ok(Some(ProgressRecord {
+        season: Some(next_season),
+        episode: Some(next_episode),
+        position_seconds: None,
+        duration_seconds: None,
+        watched: false,
+        watched_at: None,
+        ..record
+    }))
+}
+
+async fn list_continue_records(
+    state: &AppState,
+    user_id: Uuid,
+    filter: &ProgressWebsiteFilter,
+    limit: i64,
+    offset: i64,
+) -> ApiResult<(Vec<ProgressRecord>, bool)> {
+    let mut resolved: Vec<ProgressRecord> = Vec::new();
+    let mut cursor = offset;
+    let mut has_more;
+    loop {
+        let (batch, more) =
+            progress::list_progress_website(&state.pool, user_id, filter, limit, cursor).await?;
+        has_more = more;
+        if batch.is_empty() {
+            break;
+        }
+        let fetched = batch.len() as i64;
+        let mut stopped_early = false;
+        for record in batch {
+            if resolved.len() as i64 >= limit {
+                stopped_early = true;
+                break;
+            }
+            if let Some(item) = resolve_continue_record(state, record).await? {
+                resolved.push(item);
+            }
+        }
+        if stopped_early {
+            has_more = true;
+            break;
+        }
+        if resolved.len() as i64 >= limit || !has_more {
+            break;
+        }
+        cursor += fetched;
+    }
+    Ok((resolved, has_more))
+}
+
 async fn list_progress(
     State(state): State<AppState>,
     Extension(context): Extension<AuthContext>,
@@ -93,9 +200,12 @@ async fn list_progress(
         media_type,
         title_ref,
     };
-    let (records, has_more) =
+    let (records, has_more) = if filter.view == ProgressView::Continue {
+        list_continue_records(&state, context.user_id, &filter, limit, offset).await?
+    } else {
         progress::list_progress_website(&state.pool, context.user_id, &filter, limit, offset)
-            .await?;
+            .await?
+    };
     let title_ids: Vec<Uuid> = records.iter().map(|record| record.title_id).collect();
     let cards = load_title_cards(&state.pool, &title_ids).await?;
     let items: Vec<Value> = records

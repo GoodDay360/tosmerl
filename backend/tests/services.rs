@@ -819,8 +819,8 @@ async fn continue_view_returns_only_latest_progress_per_title() {
     assert_eq!(continue_list[0].simkl_id, 620);
     assert_eq!(continue_list[0].episode, Some(2));
 
-    // Once the latest episode is watched, older in-progress episodes no longer
-    // resurface the show in continue watching.
+    // Once the latest episode is watched, the service hands the watched series
+    // row to the route, which resolves it to the next unwatched episode.
     tokio::time::sleep(Duration::from_millis(5)).await;
     progress::put_progress(
         &db.pool,
@@ -841,7 +841,10 @@ async fn continue_view_returns_only_latest_progress_per_title() {
         progress::list_progress_website(&db.pool, user_id, &continue_filter, 24, 0)
             .await
             .unwrap();
-    assert!(continue_list.is_empty());
+    assert_eq!(continue_list.len(), 1);
+    assert_eq!(continue_list[0].simkl_id, 620);
+    assert_eq!(continue_list[0].episode, Some(2));
+    assert!(continue_list[0].watched);
 
     // History still lists every episode.
     let (history, _) = progress::list_progress_website(
@@ -1272,12 +1275,18 @@ async fn progress_stale_future_equal_ninety_percent_and_manual_watch() {
     )
     .await
     .unwrap();
-    // Only unwatched with positive position (600 is watched true, manual watched,
-    // 602 pos 1 duration 100 unwatched, 611 pos 1 unwatched).
+    // In-progress rows stay in continue; watched series rows are candidates so
+    // the route can advance them to the next episode; watched movies drop out.
+    assert!(continue_list.iter().any(|item| item.simkl_id == 602
+        && !item.watched
+        && item.position_seconds.unwrap_or(0.0) > 0.0));
+    assert!(continue_list.iter().any(|item| item.simkl_id == 611
+        && !item.watched
+        && item.position_seconds.unwrap_or(0.0) > 0.0));
     assert!(continue_list
         .iter()
-        .all(|item| !item.watched && item.position_seconds.unwrap_or(0.0) > 0.0));
-    assert!(continue_list.iter().any(|item| item.simkl_id == 602));
+        .any(|item| item.simkl_id == 600 && item.watched));
+    assert!(!continue_list.iter().any(|item| item.simkl_id == 601));
 
     let (history, _) = progress::list_progress_website(
         &db.pool,

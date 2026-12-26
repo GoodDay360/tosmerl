@@ -1003,6 +1003,137 @@ async fn favorites_categories_progress_and_title_user_state_routes() {
 }
 
 #[tokio::test]
+async fn continue_watching_advances_series_past_watched_episodes() {
+    let db = TestDb::new().await;
+    let fake = FakeSimkl::start().await;
+    fake.set(
+        "/tv/episodes/600",
+        200,
+        json!([
+            {"title": "One", "season": 1, "episode": 1, "aired": true},
+            {"title": "Two", "season": 1, "episode": 2, "aired": true},
+            {"title": "Three", "season": 2, "episode": 1, "aired": true}
+        ]),
+    );
+    let app = make_app(&db, &fake.base_url);
+    create_user(&db, "continue_user", "Passw0rd!test").await;
+    let (session, csrf) = login(&app, "continue_user", "Passw0rd!test").await;
+    let cookie = format!("tosmerl_session={session}");
+
+    let favorite = send(
+        &app,
+        request(
+            Method::PUT,
+            "/api/favorites/simkl%3A600",
+            Some(&cookie),
+            Some(&csrf),
+            Some(json!({"type": "tv"})),
+        ),
+    )
+    .await;
+    assert_eq!(favorite.status(), StatusCode::OK);
+
+    let put_progress = |season: i64, episode: i64, position: Option<f64>, watched: bool| {
+        request(
+            Method::PUT,
+            "/api/progress",
+            Some(&cookie),
+            Some(&csrf),
+            Some(json!({
+                "title_ref": "simkl:600",
+                "type": "tv",
+                "season": season,
+                "episode": episode,
+                "position_seconds": position,
+                "duration_seconds": position.map(|_| 100.0),
+                "watched": watched,
+                "client_updated_at": chrono::Utc::now().to_rfc3339()
+            })),
+        )
+    };
+
+    let in_progress = send(&app, put_progress(1, 1, Some(50.0), false)).await;
+    assert_eq!(in_progress.status(), StatusCode::OK);
+    let response = send(
+        &app,
+        request(
+            Method::GET,
+            "/api/progress?view=continue&limit=50&page=1",
+            Some(&cookie),
+            None,
+            None,
+        ),
+    )
+    .await;
+    let body = json_body(response).await;
+    let items = body["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["season"], 1);
+    assert_eq!(items[0]["episode"], 1);
+    assert_eq!(items[0]["watched"], false);
+
+    // Marking episode 1 watched moves the show to episode 2.
+    let watched_one = send(&app, put_progress(1, 1, Some(95.0), true)).await;
+    assert_eq!(watched_one.status(), StatusCode::OK);
+    let response = send(
+        &app,
+        request(
+            Method::GET,
+            "/api/progress?view=continue&limit=50&page=1",
+            Some(&cookie),
+            None,
+            None,
+        ),
+    )
+    .await;
+    let body = json_body(response).await;
+    let items = body["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["season"], 1);
+    assert_eq!(items[0]["episode"], 2);
+    assert_eq!(items[0]["watched"], false);
+    assert!(items[0]["position_seconds"].is_null());
+
+    // Next episode crosses into season 2, then the finished show drops out.
+    let watched_two = send(&app, put_progress(1, 2, None, true)).await;
+    assert_eq!(watched_two.status(), StatusCode::OK);
+    let response = send(
+        &app,
+        request(
+            Method::GET,
+            "/api/progress?view=continue&limit=50&page=1",
+            Some(&cookie),
+            None,
+            None,
+        ),
+    )
+    .await;
+    let body = json_body(response).await;
+    let items = body["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["season"], 2);
+    assert_eq!(items[0]["episode"], 1);
+
+    let watched_last = send(&app, put_progress(2, 1, None, true)).await;
+    assert_eq!(watched_last.status(), StatusCode::OK);
+    let response = send(
+        &app,
+        request(
+            Method::GET,
+            "/api/progress?view=continue&limit=50&page=1",
+            Some(&cookie),
+            None,
+            None,
+        ),
+    )
+    .await;
+    let body = json_body(response).await;
+    assert!(body["items"].as_array().unwrap().is_empty());
+
+    db.cleanup().await;
+}
+
+#[tokio::test]
 async fn provider_routes_admin_provider_mappings_and_simkl_admin_routes() {
     let db = TestDb::new().await;
     let fake = FakeSimkl::start().await;

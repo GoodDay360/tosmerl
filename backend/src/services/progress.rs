@@ -2,6 +2,8 @@
 //! of provider. Client timestamps protect against late updates; watched is
 //! computed at 90% of a known duration unless the client explicitly sets it.
 
+use std::collections::HashSet;
+
 use chrono::{DateTime, Duration, Utc};
 use serde_json::{json, Value};
 use sqlx::{FromRow, PgConnection, PgPool};
@@ -625,6 +627,31 @@ async fn put_validated_progress(
     })
 }
 
+/// Watched episode slots for one title, used to skip already-watched episodes
+/// when advancing a series to its next episode.
+pub async fn watched_episode_slots(
+    pool: &PgPool,
+    user_id: Uuid,
+    title_id: Uuid,
+) -> Result<HashSet<(i32, i32)>, ServiceError> {
+    let rows: Vec<(i32, i32)> = sqlx::query_as(
+        r#"
+        SELECT season, episode
+        FROM watch_progress
+        WHERE user_id = $1
+          AND title_id = $2
+          AND watched
+          AND season IS NOT NULL
+          AND episode IS NOT NULL
+        "#,
+    )
+    .bind(user_id)
+    .bind(title_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().collect())
+}
+
 /// Delete one progress item owned by `user_id`. The schema trigger writes a
 /// tombstone.
 pub async fn delete_progress(
@@ -643,8 +670,10 @@ pub async fn delete_progress(
     Ok(())
 }
 
-/// Website progress list: `continue` is unwatched with a positive position,
-/// `history` is all items, newest updates first with offset pagination.
+/// Website progress list: `continue` is each title's latest progress row when
+/// it is still in progress, or a watched episode of a series (the route turns
+/// that into the next unwatched episode). `history` is all items, newest
+/// updates first with offset pagination.
 pub async fn list_progress_website(
     pool: &PgPool,
     user_id: Uuid,
@@ -667,7 +696,8 @@ pub async fn list_progress_website(
     let offset = offset.max(0);
     let rows = if filter.view == ProgressView::Continue {
         // Continue watching is one card per show: take each title's most recent
-        // progress row, then keep it only if it is still in progress.
+        // progress row. Unwatched rows must still be in progress; watched rows
+        // are allowed for series so the route can point at the next episode.
         sqlx::query_as::<_, ProgressJoinRow>(sqlx::AssertSqlSafe(format!(
             r#"
             SELECT {PROGRESS_JOIN_COLUMNS}
@@ -682,9 +712,12 @@ pub async fn list_progress_website(
             ) latest
             JOIN watch_progress p ON p.id = latest.id
             JOIN titles t ON t.id = p.title_id
-            WHERE NOT p.watched
-              AND p.position_seconds IS NOT NULL
-              AND p.position_seconds > 0
+            WHERE (
+                  (NOT p.watched
+                   AND p.position_seconds IS NOT NULL
+                   AND p.position_seconds > 0)
+                  OR (p.watched AND t.type IN ('tv', 'anime'))
+              )
               AND EXISTS (
                   SELECT 1
                   FROM favorites f
